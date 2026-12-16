@@ -159,7 +159,7 @@ The fix:
 - `bridge_error_test.go` covers direct, wrapped, plain and wrapped-plain errors.
 - Boundary documented: wails-internal failures (method-not-registered, argument-parse errors) bypass the formatter and stay strings — paths the plan.md contract never triggers.
 
-For WP2, per the verified chain: the `{ code, message }` object is on the callback wire; the stock runtime wraps it at the promise layer. The plan-conformant recipe is to override `window.wails.Callback` before the first call (the runtime exports the `callbacks` map, so a short wrapper can reject with the raw `message.error` object); the one-line alternative on my side is returning the payload as a JSON string for WP2 to parse from `e.message`. Either way, **the frontend must not split `"code: message"` strings** — the corrected hand-off is below and in ADR-002.
+**Reviewer decision (round 2).** The reviewer verified the caveat themselves — `desktop/calls.js:181`, `new Error(message.error)` stringifies a non-`Error` value to `"[object Object]"` — and decided: the formatter returns the payload as a **JSON string**, and the frontend parses it. No `window.wails.Callback` override, which would depend on wails internals. `bridgeError` now returns `json.Marshal` of the `{ code, message }` payload, so the frontend receives an `Error` whose `.message` is exactly `{"code":"conflict","message":"name in use"}` and the adapter does `JSON.parse(error.message)`. The string is guaranteed non-empty (the structurally impossible marshal failure falls back to a constant), because the runtime settles the promise through `if (message.error)` — an empty string would resolve a failed call as a success. The exact wire format is asserted literally in the tests and shown as a 3-line example in ADR-002.
 
 ### The `ProviderInfo` probe, confirmed acceptable
 
@@ -207,6 +207,41 @@ $ GOOS=windows go build ./... && echo WINDOWS_BUILD_OK
 WINDOWS_BUILD_OK
 ```
 
+### Round 2 verification (after the JSON-string change; real outputs, golang:1.27)
+
+```
+$ gofmt -l . && echo GOFMT_CLEAN
+GOFMT_CLEAN
+$ go vet ./... && echo VET_OK
+VET_OK
+$ go test -count=1 ./... && echo TEST_OK
+ok  	github.com/ContainerSecurity-dev/ruintan	0.002s
+?  	github.com/ContainerSecurity-dev/ruintan/backend/domain	[no test files]
+?  	github.com/ContainerSecurity-dev/ruintan/backend/provider	[no test files]
+ok  	github.com/ContainerSecurity-dev/ruintan/backend/provider/local	0.003s
+ok  	github.com/ContainerSecurity-dev/ruintan/backend/service	0.002s
+TEST_OK
+$ go test -v . 2>&1 | grep -E "^(--- |ok )"
+--- PASS: TestBridgeContractMatchesPlan (0.00s)
+--- PASS: TestBridgeCallsDeriveFromWailsStartupContext (0.00s)
+--- PASS: TestAppProviderInfo (0.00s)
+--- PASS: TestAppListSandboxes (0.00s)
+--- PASS: TestAppLifecycle (0.00s)
+--- PASS: TestBridgeError (0.00s)
+--- PASS: TestBridgeErrorWireStringIsStable (0.00s)
+--- PASS: TestInternalBridgeErrorFallbackMatchesThePayload (0.00s)
+ok  	github.com/ContainerSecurity-dev/ruintan	0.002s
+```
+
+Tagged Wails entrypoint (trixie + `pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev`, throwaway `frontend/dist/index.html` for the embed, removed after):
+
+```
+$ go vet -tags "wails,webkit2_41" ./... && echo VET_WAILS_OK
+VET_WAILS_OK
+$ go build -tags "wails,webkit2_41" -o /dev/null . && echo BUILD_WAILS_OK
+BUILD_WAILS_OK
+```
+
 ## Decisions
 
 | Decision | Why | Alternatives |
@@ -218,7 +253,7 @@ WINDOWS_BUILD_OK
 | `Delete` idempotent (already-gone = success) | The SDK's by-id `Delete` already treats it so; the UI's delete button must not error on a stale row | Extra exists-check first |
 | `ProviderInfo` probes with an empty-filter `List` | The fixed `Provider` interface has no health method; the probe is exactly what the screen renders | Change the contract (out of bounds), or socket-path sniffing (local-only thinking in the service) |
 | Display names: non-blank, ≤ 100 runes | The API documents no limit; the UI needs a bound; runes, not bytes, because names are rendered | 64/128; bytes |
-| Bridge errors cross as the plan.md `{ code, message }` object via `options.App.ErrorFormatter` | The default `"code: message"` string violates the fixed BridgeError contract; `errors.As` unwraps wrapped errors; the internal branch sanitizes SDK/transport detail; the object is verifiably on the callback wire (runtime caveat and WP2 recipe in the review round) | Keep the default string and split on `":"` (rejected in review); formatter returning a JSON string (fallback if WP2 prefers it) |
+| Bridge errors cross as a JSON **string** in `Error.message` via `options.App.ErrorFormatter` | The stock runtime wraps the callback error value in `new Error(...)` (`calls.js:181`), so a raw object arrives as `"[object Object]"`; a JSON string survives the wrap and `JSON.parse`s without ambiguity; `errors.As` unwraps; the internal branch sanitizes; never empty, because the runtime's `if (message.error)` gates rejection | The raw object (arrives as `"[object Object]"`); the default `"code: message"` string (violates the BridgeError contract); overriding `window.wails.Callback` (depends on wails internals) |
 | Bridge methods take no `context.Context`; the `OnStartup` context is captured and per-call timeouts derived | Wails registers every parameter as a JS input and rejects count mismatches; nothing injects a ctx; plan.md signatures have none | Frontend passing a ctx per call (not in the contract); a global `context.Background()` (loses the lifecycle tie) |
 | `main.go` behind `//go:build wails`, `!wails` stub, `"build:tags": "wails"` in wails.json | `wails build` (`desktop,production`) and `wails dev` (`dev,devtools`) share no tag, but both merge `build:tags` from wails.json; untagged `go test ./...` then needs neither GTK nor the frontend | Gate on `desktop` (breaks `wails dev`); commit a placeholder `frontend/dist` (WP2's turf, and git-ignored) |
 | `New()` never fails; construction errors become `daemon_unavailable` on first call | A desktop app must open its window and show the daemon-down banner even when the socket path can't be computed | `log.Fatal` on startup |
@@ -233,7 +268,7 @@ WINDOWS_BUILD_OK
 ## What is left
 
 - PR: https://github.com/ContainerSecurity-dev/ruintan/pull/2
-- For WP2: rejected promises carry `{ code, message }` — read the review round for the one runtime caveat and the recipe; poll `ListSandboxes` every 3 s; `ProviderInfo().message` is empty when available. Do **not** parse `"code: message"` strings; that earlier hand-off was wrong and is corrected above and in ADR-002.
+- For WP2: a rejected promise carries an `Error` whose `.message` is exactly the JSON string `{"code":"…","message":"…"}` — the bridge adapter does `JSON.parse(error.message)` to get plan.md's `BridgeError` (3-line wire example in ADR-002; no `window.wails.Callback` override). Poll `ListSandboxes` every 3 s; `ProviderInfo().message` is empty when available.
 - For WP3: the dev image picks the webkit tag per distro (`webkit2_41` on trixie/24.04+), and CI should run the untagged suite plus the tagged build in the GTK image.
 - Not done here (deliberately): no `Get`-binding on the bridge (plan.md has none), no logging layer, no events; the `integration` tests are read-only and skip without a daemon, so a full lifecycle round-trip against a real daemon remains a manual/CI-later exercise.
 
