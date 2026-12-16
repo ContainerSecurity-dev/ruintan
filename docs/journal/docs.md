@@ -62,6 +62,14 @@ I hit one contract-shaped snag while writing adr_004: the SDK's `Error` struct c
 - The SDK's `SandboxInfo.Partial` flag (list responses omit ports/labels/etc. until `Refresh`) is something WP1 will have to handle; I mention it in adr_007 as a local-implementation concern, not a contract one.
 - `sbx create` in v0.56 has a *huge* flag surface (clone mode, page sizes, TTLs, policies). Tempting to put in the user guide; none of it is reachable through the v1 bridge (`CreateSpec` is `displayName` only), so it stays in the feature map as "later".
 
+### Day 1, afternoon: the user-facing docs
+
+`install-ubuntu.md` practically wrote itself once the facts were pinned — the structure is: get `sbx` working (three verified steps), then install RuinTan in one of three formats, then troubleshooting keyed to the two failure states the app can actually detect (daemon down, WebKitGTK missing) plus the snap-confinement footnote from ADR-006. My favorite find while writing it: `sbx diagnose` prints a `--format github-issue` option, which is why the "report a problem" section asks for `sbx diagnose` output by name.
+
+`user-guide.md` is deliberately honest about what the buttons *don't* do — v1's create dialog asks only for a display name, and the guide says that's deliberate rather than apologizing for it. I anchored every claim to the bridge contract from the plan (poll every 3 s, status filter passed through, five error shapes per ADR-004).
+
+`feature-map.md` needed the most care because of the Narwhal constraint. I built it in five tiers (v1 / next / later / cloud / beyond), gave every row an "inspired by" or "rides on" provenance — the sbx command that makes it real, or the Narwhal doc page that inspired it — and added a "what RuinTan is not trying to be" section, because the README-level framing (supervisor, not a session-based work environment) is the most important thing for anyone arriving from Narwhal's docs site to understand. First draft had a typo in the Narwhal docs URL (`narwal`) — caught it on re-read, fixed before commit.
+
 ## What is left
 
 - Validation pass: markdownlint + prettier in the node container, plus a link check over external URLs (results pasted below once run).
