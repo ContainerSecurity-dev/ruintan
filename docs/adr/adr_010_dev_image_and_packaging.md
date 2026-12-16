@@ -9,6 +9,7 @@ All RuinTan tooling runs in one Docker dev image (Ubuntu 24.04, digests and tarb
 ## Decision
 
 - Wails builds with `-tags webkit2_41` everywhere; noble ships WebKitGTK 4.1 only.
+- `make build` seeds `frontend/dist/gitkeep` when the directory is missing: wails 2.17.3's own embed bootstrap (`CreateEmbedDirectories`) loads the project without build tags, so it cannot see the `//go:embed all:frontend/dist` that lives behind the `wails` tag in main.go, and bindings generation then fails on a clean checkout. The real vite build replaces the placeholder.
 - `Icon=ruintan` (bare XDG name) for deb and AppImage; the snap's copy is rewritten to the in-snap absolute path because snapd does no host icon-theme lookup.
 - `StartupWMClass=Ruintan` for deb and snap: Wails sets no program name (`options.Linux.ProgramName` unset), so GTK derives the class from argv[0]'s basename (`ruintan`) with the first letter uppercased.
 - The AppImage's copy is rewritten to the AppImage's own file name: the type-2 runtime preserves argv[0] through AppRun, so a FUSE launch reports the file name as the class (extract-and-run reports `AppRun`).

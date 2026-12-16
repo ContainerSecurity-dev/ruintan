@@ -46,9 +46,11 @@ test-frontend:
 
 test: test-backend test-frontend
 
+# Wails' embed bootstrap (CreateEmbedDirectories) scans only untagged files, so it
+# cannot seed frontend/dist while the embed directive lives behind the wails tag.
 build:
 	$(require_image)
-	$(RUN) sh -c 'wails build -tags "wails,$(BUILD_TAGS)" -platform linux/$(ARCH)'
+	$(RUN) sh -c 'if [ ! -d frontend/dist ]; then mkdir -p frontend/dist && touch frontend/dist/gitkeep; fi; wails build -tags "wails,$(BUILD_TAGS)" -platform linux/$(ARCH)'
 
 package:
 	$(require_image)
