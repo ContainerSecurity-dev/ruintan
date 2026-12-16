@@ -15,6 +15,7 @@ All RuinTan tooling runs in one Docker dev image (Ubuntu 24.04, digests and tarb
 - The AppImage's copy is rewritten to the AppImage's own file name: the type-2 runtime preserves argv[0] through AppRun, so a FUSE launch reports the file name as the class (extract-and-run reports `AppRun`).
 - If `options.Linux.ProgramName` is ever set, the class becomes stable for every launch mode and the rewrites collapse to that one value.
 - govulncheck stays >= v1.11.0: v1.1.4's vendored x/tools SSA builder panics on this codebase (`unexpected expr: *ast.KeyValueExpr`).
+- The dev image's apt layer retries the whole `apt-get update && apt-get install` up to 3 times, each attempt with fresh indexes, plus `Acquire::Retries "3"` in an apt.conf.d snippet: Ubuntu's security mirrors have served indexes whose packages the pool then 404'd (3 of 4 CI runs on this branch), and different edges disagree with each other and with the index. Retrying tolerates the inconsistency without pinning package versions or changing mirrors.
 - Generated `frontend/wailsjs/` and `frontend/package.json.md5` are gitignored and excluded from eslint and prettier.
 
 ## Consequences
@@ -22,3 +23,4 @@ All RuinTan tooling runs in one Docker dev image (Ubuntu 24.04, digests and tarb
 - Renaming the AppImage file breaks dock/window matching until ProgramName is set.
 - The snap's class is expected-but-unverified: CI has no snapd.
 - Every pin (image digests, action SHAs, tool versions) must be re-resolved on upgrade, not assumed compatible.
+- A mirror outage beyond the apt retries still fails the image build loudly — that is deliberate; re-run when the archive recovers.

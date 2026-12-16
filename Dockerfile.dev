@@ -19,12 +19,27 @@ ARG LINUXDEPLOY_VERSION=1-alpha-20251107-1
 ENV DEBIAN_FRONTEND=noninteractive
 ENV PATH=/usr/local/go/bin:/usr/local/node/bin:/root/go/bin:${PATH}
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
-      build-essential pkg-config ca-certificates curl xz-utils git file patchelf \
-      libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
-      dpkg-dev fakeroot lintian squashfs-tools librsvg2-bin \
-      desktop-file-utils appstream \
-      shellcheck yamllint \
+# security.ubuntu.com has repeatedly served indexes whose packages the pool
+# then 404'd (3 of 4 CI runs on this branch); retry with fresh indexes instead
+# of failing. Acquire::Retries covers per-file network errors, the loop covers
+# index/pool inconsistency. (See ADR-010.)
+RUN printf 'Acquire::Retries "3";\n' > /etc/apt/apt.conf.d/80-retries \
+    && ok= \
+    && for i in 1 2 3; do \
+         rm -rf /var/lib/apt/lists/*; \
+         if apt-get update \
+            && apt-get install -y --no-install-recommends \
+                 build-essential pkg-config ca-certificates curl xz-utils git file patchelf \
+                 libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
+                 dpkg-dev fakeroot lintian squashfs-tools librsvg2-bin \
+                 desktop-file-utils appstream \
+                 shellcheck yamllint; then \
+           ok=yes; break; \
+         fi; \
+         echo "apt attempt $i/3 failed - retrying with fresh indexes" >&2; \
+         if [ "$i" -lt 3 ]; then sleep 15; fi; \
+       done \
+    && [ "$ok" = yes ] \
     && rm -rf /var/lib/apt/lists/*
 
 RUN set -eux; \

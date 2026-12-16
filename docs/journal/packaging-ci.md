@@ -475,8 +475,9 @@ yamllint dependency. security.ubuntu.com was serving metadata that still referen
 while the pool 404'd the file: the first attempt raced a fast mirror (271 MB fetched in 23s),
 and the re-run's slow fetch (271 MB in 4min 1s) widened the window and hit the same purge.
 After the rollout window closed the pool served 0.19 again (HTTP 200), so no Dockerfile change
-was made — the race is transient, and a retry loop would blur genuine failures. The decided
-next step, if it ever recurs, is a fresh `apt-get update` between attempts. The re-run after
+was made at first — the race looked transient, and a retry loop seemed like it would blur
+genuine failures. The decided next step, if it ever recurred, was a fresh `apt-get update`
+between attempts. (It did recur — the reversal below is review-driven.) The re-run after
 the window closed is green:
 
 ```text
@@ -485,6 +486,65 @@ run 49848832636 (commit 220faa9) · https://github.com/ContainerSecurity-dev/rui
   ✓ Wails build  1m30s   ✓ Lint         2m34s
   ✓ Frontend     3m23s   artifacts: dev-image, app-binary
 ```
+
+**It recurred, and the reviewer reversed my call (review-driven change).** The next push
+(cb66ef3) failed the same way in run
+[49853522260](https://github.com/ContainerSecurity-dev/ruintan/actions/runs/49853522260) —
+**3 failures in 4 runs** on this branch. The reviewer's probes from their machine:
+`security.ubuntu.com` 404s `python3.12-minimal_3.12.3-1ubuntu0.19_amd64.deb` while
+`archive.ubuntu.com` 200s it, and the security index they fetched lists 0.18 while the
+runners' metadata said 0.19. The security mirrors are inconsistent with each other and with
+the index the runners got — a persistent inconsistency, not a rare race. My earlier "no
+Dockerfile change" call is reversed.
+
+The apt layer in Dockerfile.dev now retries (ADR-010): each of up to 3 attempts clears
+`/var/lib/apt/lists/*`, re-runs `apt-get update`, then `apt-get install
+--no-install-recommends`; 15 s between attempts; a loud failure after the third; and
+`Acquire::Retries "3"` sits in `/etc/apt/apt.conf.d/80-retries` for per-file network errors.
+Still one layer, lists cleaned up at the end, no version pins, no mirror changes. The loop's
+logic was proven by running the *exact* Dockerfile command with a fake `apt-get` on PATH —
+first the CI failure mode (update ok, install 404ing twice), then the always-fail path:
+
+```text
+$ docker run --rm -v "$PWD":/src -v "$TMP":/t -w /src ruintan-dev sh /t/test-apt-loop.sh
+== test 1: update ok, install 404s twice, succeeds on attempt 3 ==
+fake apt-get update (invocation 1)
+fake apt-get install ... (invocation 2)
+apt attempt 1/3 failed - retrying with fresh indexes
+fake apt-get update (invocation 3)
+fake apt-get install ... (invocation 4)
+apt attempt 2/3 failed - retrying with fresh indexes
+fake apt-get update (invocation 5)
+fake apt-get install ... (invocation 6)
+test1-exit=0 ok-attempt=6 invocations
+== test 2: always fails - must exit non-zero after 3 attempts ==
+apt attempt 1/3 failed - retrying with fresh indexes
+apt attempt 2/3 failed - retrying with fresh indexes
+apt attempt 3/3 failed - retrying with fresh indexes
+test2-exit=1
+ALL-LOOP-TESTS-PASSED
+```
+
+Honest limit, stated plainly: this makes the build *tolerant of mirror inconsistency* — a
+persistent archive problem (every index the retry fetches still 404ing) fails the build
+loudly after three attempts, by design.
+
+The changed layer was also built for real, emulated amd64 (the CI architecture):
+
+```text
+$ docker build --platform linux/amd64 -f Dockerfile.dev -t ruintan-dev-amd64 .
+#5 [2/7] RUN printf 'Acquire::Retries "3";\n' > /etc/apt/apt.conf.d/80-retries && ok= \
+       && for i in 1 2 3; do ... done && [ "$ok" = yes ] && rm -rf /var/lib/apt/lists/*
+#6 [3/7] ... go version go1.27.5 linux/amd64
+#8 [5/7] RUN go install ... golang.org/x/vuln/cmd/govulncheck@v1.11.0 ... && govulncheck -version
+#11 naming to docker.io/library/ruintan-dev-amd64:latest done
+build-exit=0
+```
+
+From this machine's edge the mirror was consistent, so the layer passed on attempt 1 (no
+`apt attempt N failed` lines) — the retry paths stay unexercised locally, which is exactly why
+the fake-apt test above drives them. This is also the first amd64 image carrying govulncheck
+v1.11.0.
 
 ## Surprises and problems
 
@@ -535,9 +595,10 @@ Honest inventory of what this branch does *not* prove:
 1. **ci.yml is now proven on GitHub (green, Day 3) — release.yml is not.** release.yml only
    triggers on a `v*` tag, so its first real execution is the first release; its snap job is
    `continue-on-error` by design. The dev-image artifact flow (3.5 GB image, zstd, upload,
-   re-import in four jobs) is exercised by every CI run and held up. The one observed flake is
-   the Ubuntu security-archive mirror race (Day 3) — a re-run is the response, not a
-   Dockerfile retry loop.
+   re-import in four jobs) is exercised by every CI run and held up. The Ubuntu
+   security-archive mirror inconsistency (Day 3) is now handled by the apt layer's retry loop
+   (ADR-010, review-driven); a persistent archive problem beyond the retries still fails the
+   build loudly — re-run then.
 2. **The snap's window class is expected, not measured.** snapd launches the binary through
    snap-exec, which should preserve the binary's basename (`ruintan`) — hence
    `StartupWMClass=Ruintan` in the snap's desktop file — but there is no snapd in the dev
