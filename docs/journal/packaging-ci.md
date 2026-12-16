@@ -73,6 +73,127 @@ actions/download-artifact v8.0.2 -> 9000827ccba6bdab643e8b6fd33ac0654aef8333
 Each was dereferenced through `git/ref/tags/<tag>` (they are lightweight tags pointing straight at
 commits, so no annotation hop was needed).
 
+### Day 1 — the dev image builds for real
+
+First attempt died on `E: Unable to locate package libfuse2-2`: noble has **no fuse2 package at
+all** (only fuse3). I dropped it — inside containers AppImages run extracted anyway
+(`APPIMAGE_EXTRACT_AND_RUN=1`), so nothing needs it. Lesson: verify package names against the
+archive, never memory.
+
+Second attempt built green on arm64 in about four minutes:
+
+```text
+#9 + APPIMAGE_EXTRACT_AND_RUN=1 /usr/local/bin/linuxdeploy --version
+#9 linuxdeploy version 1-alpha (git commit ID cc7b864), GitHub actions build 331 built on 2025-11-07 19:42:17 UTC
+#11 naming to docker.io/library/ruintan-dev:latest done
+```
+
+### Day 1 — lint, vet, tests and the failure paths
+
+`make lint` (shellcheck + yamllint + actionlint, all inside the image) needed three fixes:
+`# shellcheck source=SCRIPTDIR/common.sh` directives so shellcheck follows the sourced helpers
+(SC1091), and `MAINTAINER` moved out of common.sh into build-deb.sh (SC2034 — each file is checked
+standalone). yamllint's default comment rule wanted two spaces before `#`, which fights the
+mandated `@<sha> # vX` pinning style; I relaxed exactly that sub-rule
+(`comments: {min-spaces-from-content: 1}`) in the Makefile, not the pin style. First try I even
+guessed the option name wrong (`min-spaces-before-comment` → `min-spaces-from-content`).
+
+`go vet ./...` and `go test ./...` pass on the scaffold (domain + provider, no test files yet —
+those come with WP1). The pre-merge failure paths all behave:
+
+```text
+$ make test-frontend
+frontend/ is missing - WP2 (wp/2-frontend) has not merged yet; nothing to test
+$ make build
+main.go and wails.json come from WP1 (wp/1-backend), frontend/ from WP2 (wp/2-frontend); until both merge, wails build cannot run
+$ make package
+packaging: no app binary at build/bin/ruintan - run 'make build' first. ...
+```
+
+### Day 1 — deb and AppImage machinery, verified with a stub binary
+
+I could not build the real app (WP1/WP2 missing), so I compiled a stub that *links WebKitGTK 4.1
+and GTK3* (`gcc stub.c -Wl,--no-as-needed $(pkg-config webkit2gtk-4.1)`) — my first stub linked
+only libc because Ubuntu's default `--as-needed` dropped the unused libs. With the realistic
+NEEDED set, `dpkg-shlibdeps` produced the true Depends line:
+
+```text
+Depends: libatk1.0-0t64 (>= 1.12.4), libc6 (>= 2.34), libcairo-gobject2 (>= 1.10.0), libcairo2 (>= 1.2.4),
+ libgdk-pixbuf-2.0-0 (>= 2.22.0), libglib2.0-0t64 (>= 2.16.0), libgtk-3-0t64 (>= 3.0.0), libharfbuzz0b (>= 0.6.0),
+ libjavascriptcoregtk-4.1-0, libpango-1.0-0 (>= 1.14.0), libpangocairo-1.0-0 (>= 1.14.0), libsoup-3.0-0 (>= 2.4.0),
+ libwebkit2gtk-4.1-0 (>= 2.5), zlib1g (>= 1:1.1.4)
+```
+
+That also settled the t64 question empirically: webkit2gtk has **no** t64 suffix on noble, gtk3 and
+glib do. `dpkg -i` inside the dev image then reports `Status: install ok installed` with
+`/usr/bin/ruintan` in place. Lintian forced two real fixes: reference
+`/usr/share/common-licenses/Apache-2.0` instead of embedding the license text, and strip the
+binary (`strip --strip-unneeded`); remaining tags are the benign `initial-upload-closes-no-bugs`
+and `no-manual-page`.
+
+linuxdeploy then built a genuine AppImage in the container:
+
+```text
+packaging: built /src/dist/RuinTan_0.1.0-test_aarch64.AppImage
+Exportable Squashfs 4.0 filesystem, zstd compressed ... Filesystem size 66353.80 Kbytes
+```
+
+Notes from that run, all acted on: the plugin prefers `LDAI_OUTPUT`/`LINUXDEPLOY_OUTPUT_VERSION`
+over the legacy `$OUTPUT`/`$VERSION` (switched); `Development;System;` in the desktop file triggers
+a "more than one main category" hint (now just `Development;`); and appimagetool wants AppStream
+metainfo (added `packaging/assets/ruintan.metainfo.xml`, installed by all three builders, plus
+`desktop-file-utils` and `appstream` in the dev image to validate it). One supply-chain gap I
+cannot close upstream: appimagetool downloads the type-2 runtime from
+`AppImage/type2-runtime/releases/download/continuous` at build time — no checksum, no pin, and it
+is *continuous*. Documented here; a pinned runtime would need vendoring the runtime file.
+
+Bug I found in my own build-all.sh while testing: artifacts from earlier runs (different versions)
+leaked into `SHA256SUMS`, and entries carried a `./` prefix. build-all.sh now clears old
+artifacts first and emits bare filenames:
+
+```text
+61df7f2d17bcd14652d1ed5256bbb8848a290ad44f36c4114a7c5a91073b1fd2  RuinTan_0.1.0-test_aarch64.AppImage
+dae83747c083af2b0e8364e9d50870c71bd6808b501abe5cd38bc5ffc91a4c00  ruintan_0.1.0-test-1_arm64.deb
+```
+
+Wiring `appstreamcli validate` + `desktop-file-validate` into build-deb.sh caught a real spec issue
+on its first run (exit 3 — warnings are errors there): my component ID
+`io.github.containersecurity-dev.ruintan` tripped `cid-rdns-contains-hyphen`, because reverse-DNS
+labels must not contain hyphens and the GitHub org name has one. There is no way to keep the
+GitHub-page-style ID and be validator-clean, so the metainfo now uses
+`dev.containersecurity.ruintan` (mirrors the org name without the hyphen) plus a `<developer>`
+element. After the fix: `Validation was successful: infos: 1, pedantic: 1` — the remaining
+`content-rating-missing` info is optional OARS metadata. The deb re-build ran green end to end.
+
+## Surprises and problems
+
+1. **The SHA mixup that almost shipped.** I batched four `gh api repos/actions/*/releases/latest`
+   calls in one shell line and then misread which line belonged to which repo: I first tried to
+   resolve `upload-artifact` at tag `v8.0.2` (which is download-artifact's tag). The git-ref
+   lookup 404'd instead of silently pinning something wrong, and re-running the queries one repo
+   at a time gave the truth: upload-artifact latest is v7.0.2. The lesson is procedural —
+   resolve one action at a time, and let the 401/404 you get from a wrong tag be the tripwire
+   it is.
+2. **Wails v3 has gone stable** (`releases/latest` = v3.1.0) even though ADR-001 says "v3 still
+   alpha". The contract pins v2; I took the newest v2 tag (v2.17.3). A future v3 migration is
+   its own decision, not something WP3 does in passing.
+3. **noble has no fuse2 package** — broke the first image build. AppImages inside containers run
+   extracted (`APPIMAGE_EXTRACT_AND_RUN=1`), so it was unnecessary anyway.
+4. **The t64 transition is inconsistent**: `libwebkit2gtk-4.1-0` (no suffix) but
+   `libgtk-3-0t64` and `libglib2.0-0t64` on 24.04. Guessing would have produced an uninstallable
+   deb. `dpkg-shlibdeps` now derives the real set from the binary at build time; the hardcoded
+   fallback matches what I observed in the noble archive.
+5. **Ubuntu's default linker `--as-needed`** silently dropped webkit from my stub's NEEDED set —
+   the first "smoke test" proved nothing until I rebuilt with `-Wl,--no-as-needed`.
+6. **appimagetool pulls its runtime from a `continuous` release** at build time (no pin, no
+   checksum upstream). Noted as an accepted gap; fixing it means vendoring the type-2 runtime
+   file into the image.
+7. **Component IDs are stricter than domain names.** `appstreamcli validate` treats warnings as
+   errors, and RDNS component IDs may not contain hyphens — so the hyphenated GitHub org name
+   cannot appear verbatim in the ID. `dev.containersecurity.ruintan` is the compromise; anyone
+   publishing to Flathub/snap-store later should confirm they are happy with that ID first.
+
+
 ## Decisions
 
 | Decision | Why | Alternatives |
