@@ -1,4 +1,4 @@
-# ADR-003: Dev image and per-format packaging quirks
+# ADR-010: Dev image and per-format packaging quirks
 
 Status: Accepted
 

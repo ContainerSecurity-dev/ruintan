@@ -406,6 +406,13 @@ real binary and its embedded frontend account for the difference). The prime dir
 confirms the packed snap carries `Icon=/usr/share/icons/hicolor/scalable/apps/ruintan.svg`
 and `StartupWMClass=Ruintan`.
 
+**The packaging decisions got an ADR — renumbered to ADR-010.** The per-format desktop-file
+rules (Icon resolution, window class per launch mode) and the dev-image pins live in
+`docs/adr/adr_010_dev_image_and_packaging.md`; the packaging scripts' comments point at it.
+It was drafted as ADR-003 before I learned WP4 (PR #1) owns adr_003 through adr_007, so it was
+renumbered with `git mv` and every reference updated. ADR-001's WebKitGTK consequence is the
+one it builds on; it references no ADR-006.
+
 ## Surprises and problems
 
 1. **The SHA mixup that almost shipped.** I batched four `gh api repos/actions/*/releases/latest`
@@ -466,7 +473,7 @@ Honest inventory of what this branch does *not* prove:
 4. **amd64 was verified emulated, not native.** Docker Desktop's binfmt could not exec the
    AppImage runtime at all; CI's native amd64 runners will exercise more than this Mac could.
 5. **Renaming the AppImage file breaks dock matching.** The type-2 runtime preserves argv[0],
-   so the window class is the file name (ADR-003 has the measurements). The durable fix is
+   so the window class is the file name (ADR-010 has the measurements). The durable fix is
    WP1 setting `options.Linux.ProgramName`, which pins the class for every launch mode —
    the one real coordination point, noted in the PR.
 

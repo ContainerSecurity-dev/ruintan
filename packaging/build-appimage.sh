@@ -23,7 +23,7 @@ install -m 0644 "$SCRIPT_DIR/assets/ruintan.metainfo.xml" "$APPDIR/usr/share/met
 rsvg-convert -w 512 -h 512 "$SCRIPT_DIR/assets/ruintan.svg" -o "$APPDIR/icons/ruintan.png"
 
 # The type-2 AppImage runtime preserves argv[0] through AppRun, so the window
-# class is the AppImage's own filename on a FUSE launch. (See ADR-003.)
+# class is the AppImage's own filename on a FUSE launch. (See ADR-010.)
 APPIMAGE_DESKTOP="$REPO_ROOT/$DIST/appimage/ruintan.desktop"
 sed "s|^StartupWMClass=.*|StartupWMClass=$(basename "$OUT")|" \
   "$SCRIPT_DIR/assets/ruintan.desktop" > "$APPIMAGE_DESKTOP"
