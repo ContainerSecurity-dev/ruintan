@@ -15,6 +15,8 @@ Constraint that shapes everything: WP1 (`main.go`, `app.go`, `wails.json`) and W
 are still on their own branches, so nothing that needs the real binary can be *fully* exercised
 here. My scripts must fail loudly and clearly in that case, and I must be honest in this journal
 about what was verified for real (in Docker on this arm64 Mac) and what was only linted.
+*(True when this branch started. The Day 2 review round rebased onto merged WP1+WP2 and
+re-verified everything against the real binary — Day 1 sections keep their original narrative.)*
 
 ## How it went
 
@@ -29,7 +31,7 @@ I resolved every upstream version/checksum for real before touching the Dockerfi
 | Node | `24.24.0` | `nodejs.org/dist/latest-v24.x/SHASUMS256.txt` | sha256 in Dockerfile, both linux arches |
 | Wails CLI | `v2.17.3` | `gh api repos/wailsapp/wails/git/matching-refs/tags/v2` | Go module checksum DB |
 | actionlint | `v1.7.12` | `gh api repos/rhysd/actionlint/releases/latest` | Go module checksum DB |
-| govulncheck | `v1.1.4` | `gh api repos/golang/vuln/releases/latest` | Go module checksum DB |
+| govulncheck | `v1.11.0` | `proxy.golang.org/golang.org/x/vuln/@latest` (the releases API stops at v1.1.4) | Go module checksum DB |
 | linuxdeploy | `1-alpha-20251107-1` | `gh api repos/linuxdeploy/linuxdeploy/releases/latest` | none published upstream |
 
 Surprise #1: `gh api repos/wailsapp/wails/releases/latest` reports `v3.1.0` — Wails v3 has gone
@@ -305,7 +307,104 @@ path would be wrong inside a mounted AppImage).
 Attempt 7 rebuilt with that fix: `Packed ruintan_0.1.0-test_arm64.snap`, exit 0, and the icon
 warning is gone. Only the stub-explained "unused library" notes remain.
 
+### Day 2 — review round: the real binary replaces the stub
 
+The PR review landed together with WP1 (PR #2) and WP2 (PR #3) merging into main, and rightly
+called out that everything so far rested on a stub. This branch rebased onto origin/main
+(clean — WP1/WP2 never touched the packaging/CI surface) and the whole pipeline was re-run
+against the real merged tree. Items marked "(review)" came from the review.
+
+**Pre-merge guards removed (review: a deleted file would have produced a green build).** The
+Makefile's GO_PRECHECK — which fabricated `frontend/dist/index.html` so vet could pass — is
+gone after disproving its premise: `main.go` sits behind `//go:build wails` and `main_stub.go`
+builds without tags, so vet and tests on the default tag set pass with *no* frontend/dist at
+all. The ci.yml frontend/build skips and release.yml's "must be merged" exit-0 are deleted;
+the build job now also runs `go vet -tags "wails,webkit2_41"` for real after `make build` has
+produced the frontend, and uploads the binary with `if-no-files-found: error`.
+
+**`./...` no longer walks into node_modules (review caught
+`frontend/node_modules/flatted/golang/pkg/flatted` in go test output).** Confirmed with
+`go list`: `./...` is 6 packages — the module's 5 plus flatted's vendored Go package;
+`. ./backend/...` is exactly the module's own 5. `make vet`, `make test-backend` and the CI
+govulncheck step all use the explicit set. No ADR needed: the Makefile carries a two-line
+comment.
+
+**The real binary.** `make build` produces an 11 MB Wails binary; run headless it reaches the
+Wails GTK frontend (`panic: failed to init GTK` — exactly what a display-less container
+should do). Packaging it changed one earlier conclusion: the deb's `Depends` is *leaner* than
+the stub's:
+
+```text
+real:  libc6, libgdk-pixbuf-2.0-0, libglib2.0-0t64, libgtk-3-0t64,
+       libjavascriptcoregtk-4.1-0, libsoup-3.0-0, libwebkit2gtk-4.1-0
+stub:  …plus libatk1.0-0t64, libcairo2, libcairo-gobject2, libharfbuzz0b,
+       libpango-1.0-0, libpangocairo-1.0-0, zlib1g
+```
+
+The stub's plain-gcc link kept those as direct NEEDED entries; the real cgo binary does not.
+They remain satisfied transitively (`libgtk-3-0t64` pulls atk/cairo/pango), so the package
+still installs cleanly — and the t64 findings are unchanged.
+
+**StartupWMClass, decided by measurement (review challenged the `RuinTan` guess).** Wails v2
+has no window-class option; it calls `g_set_prgname` only when `options.Linux.ProgramName` is
+set (frontend.go:244 in v2.17.3), and WP1's main.go doesn't set it — so the class is GDK's
+default: prgname from argv[0]'s basename with the first letter uppercased. Measured on the
+real binary under Xvfb in the dev image:
+
+```text
+$ DISPLAY=:99 ./build/bin/ruintan &
+$ xprop -name RuinTan WM_CLASS WM_NAME
+WM_CLASS(STRING) = "ruintan", "Ruintan"
+WM_NAME(STRING) = "RuinTan"
+```
+
+The desktop file now says `StartupWMClass=Ruintan` (was `RuinTan` — wrong). On Wayland the
+app_id is the bare prgname (`ruintan`), which matches the desktop file name. No WP1
+coordination is needed after all; the PR text that asked for one was based on a Wails option
+that does not exist.
+
+**…but the AppImage's class is not the deb's (found checking the AppImage the same way).**
+The type-2 AppImage runtime preserves argv[0] through linuxdeploy's compiled AppRun, so the
+class depends on *how the app is launched*. Measured on the real AppImage under Xvfb:
+
+```text
+$ ./RuinTan_0.1.0-test_aarch64.AppImage                 # FUSE mode (the desktop case)
+$ xprop -name RuinTan WM_CLASS
+WM_CLASS(STRING) = "RuinTan_0.1.0-test_aarch64.AppImage", "RuinTan_0.1.0-test_aarch64.AppImage"
+$ APPIMAGE_EXTRACT_AND_RUN=1 ./RuinTan_…AppImage        # container/sandbox case
+WM_CLASS(STRING) = "AppRun", "AppRun"
+```
+
+So `build-appimage.sh` now rewrites `StartupWMClass` to the AppImage's own filename on the
+AppImage's copy of the desktop file (same pattern as the snap's Icon rewrite) — the deb and
+snap copies keep `Ruintan`. Caveat, stated plainly: if a user renames the AppImage file, the
+match breaks. The durable fix is WP1 setting `options.Linux.ProgramName`, which makes Wails
+call `g_set_prgname` and pins the class for *every* launch mode — that is the one real
+coordination point, and it replaces the incorrect one this PR used to carry.
+
+**govulncheck v1.1.4 panics on the merged code.** The CI dependency step died with
+`panic: unexpected expr: *ast.KeyValueExpr` deep in the x/tools 0.29 SSA builder —
+`go mod verify` passes, the crash comes while building the callgraph. The golang/vuln
+*releases* API tops out at v1.1.4 (newer tags never got GitHub release objects), but the
+module proxy's latest tag is **v1.11.0** (2026-12-10). `go install …@v1.11.0` →
+`No vulnerabilities found. exit=0`. Dockerfile.dev is bumped with a comment to keep it
+>= v1.11.0.
+
+**Running the real sequence exposed a WP1×WP2 seam.** After `wails build`, generated
+`frontend/wailsjs/` exists, and `make test-frontend` fails with 89 eslint errors: the
+generated `.js` files fall outside WP2's `**/*.{ts,tsx}` browser-globals block
+(`'window' is not defined`), and `models.ts`/`runtime.d.ts` trip no-namespace and
+no-explicit-any. WP2 never saw this — their branch never ran a wails build. Fix: `wailsjs`
+joins the eslint and prettier ignores, and `frontend/wailsjs/` + `frontend/package.json.md5`
+are gitignored — generated artifacts must not be linted or committed. No WP1/WP2 code was
+touched.
+
+**Snap rebuilt from the corrected snap-root (attempt 8).** `make package` regenerates
+snap-root from the fixed desktop file, so the snap was rebuilt with the proven rock recipe:
+`Packed ruintan_0.1.0-test_arm64.snap`, exit 0 — 132.7 MB (the stub-era snap was 129; the
+real binary and its embedded frontend account for the difference). The prime directory
+confirms the packed snap carries `Icon=/usr/share/icons/hicolor/scalable/apps/ruintan.svg`
+and `StartupWMClass=Ruintan`.
 
 ## Surprises and problems
 
@@ -353,45 +452,92 @@ warning is gone. Only the stub-explained "unused library" notes remain.
 
 Honest inventory of what this branch does *not* prove:
 
-1. **No real binary anywhere.** WP1 (`main.go`, `app.go`, `wails.json`) and WP2 (`frontend/`) are
-   unmerged, so `wails build` never ran and every binary-shaped artifact was produced by a stub
-   that links WebKitGTK 4.1 + GTK3 but has no UI. The stub proves the *packaging* machinery
-   (shlibdeps, linuxdeploy, snapcraft, lintian, validators); it proves nothing about the app.
-2. **The workflows have never run on GitHub.** actionlint validates syntax, schema and
-   expression types, but the first real execution of ci.yml/release.yml happens on this PR's CI
-   run — expect the first push to main to be the actual shakedown.
-3. **Snap publishing.** The `docker` plug is super-privileged: it never auto-connects and needs
-   a store declaration on a published snap (README documents this). Nothing here can test
-   against a real snapd.
-4. **appimagetool's runtime download is unpinned upstream** (a `continuous` release, fetched at
-   build time with no checksum) — accepted gap, see surprises #6.
-5. **amd64 was verified emulated, not native.** Emulation could not exec the AppImage runtime at
-   all; CI's native amd64 runners will exercise more than this Mac could.
-6. **`StartupWMClass=RuinTan` in the desktop file is a coordination point** with WP1: the wails
-   window class must match for dock grouping. Flagged for the WP1 reviewer.
+1. **The workflows have never run on GitHub.** actionlint validates syntax, schema and
+   expression types, but the first real execution of ci.yml/release.yml happens on this PR's
+   CI run — expect the first push to main to be the actual shakedown.
+2. **The snap's window class is expected, not measured.** snapd launches the binary through
+   snap-exec, which should preserve the binary's basename (`ruintan`) — hence
+   `StartupWMClass=Ruintan` in the snap's desktop file — but there is no snapd in the dev
+   image or CI, so it stays unverified on a real host. Same for store publishing: the
+   `docker` plug never auto-connects and needs a store declaration
+   (packaging/snap/README.md).
+3. **appimagetool's AppImage runtime download is unpinned upstream** (a `continuous` release,
+   fetched at build time with no checksum) — accepted supply-chain gap, see surprises.
+4. **amd64 was verified emulated, not native.** Docker Desktop's binfmt could not exec the
+   AppImage runtime at all; CI's native amd64 runners will exercise more than this Mac could.
+5. **Renaming the AppImage file breaks dock matching.** The type-2 runtime preserves argv[0],
+   so the window class is the file name (ADR-003 has the measurements). The durable fix is
+   WP1 setting `options.Linux.ProgramName`, which pins the class for every launch mode —
+   the one real coordination point, noted in the PR.
 
 ## How to verify
 
-Everything below ran for real on this arm64 Mac (Docker Desktop), unless marked otherwise.
-Tools run inside the dev image, never on the host.
+Everything below ran for real on this arm64 Mac (Docker Desktop) on the rebased branch, with
+WP1 and WP2 merged and the **real** Wails binary. Tools run inside the dev image, never on the
+host. The full CI sequence, exactly as ci.yml orders it:
 
 ```text
-$ make lint          # shellcheck + yamllint + actionlint inside the image  -> clean
-$ make vet test-backend
-?   github.com/ContainerSecurity-dev/ruintan/backend/domain    [no test files]
-?   github.com/ContainerSecurity-dev/ruintan/backend/provider  [no test files]
-```
+$ make lint && make vet && make test-backend && make test-frontend \
+    && make build && make vet-wails
+chain-exit=0
 
-Pre-merge failure paths behave as designed:
+$ make test-backend
+ok      github.com/ContainerSecurity-dev/ruintan                       0.004s
+?       github.com/ContainerSecurity-dev/ruintan/backend/domain        [no test files]
+?       github.com/ContainerSecurity-dev/ruintan/backend/provider      [no test files]
+ok      github.com/ContainerSecurity-dev/ruintan/backend/provider/local  0.003s
+ok      github.com/ContainerSecurity-dev/ruintan/backend/service       0.002s
 
-```text
-$ make test-frontend
-frontend/ is missing - WP2 (wp/2-frontend) has not merged yet; nothing to test
+$ make test-frontend          # npm ci, eslint, vitest, prettier
+Test Files  7 passed (7)
+     Tests  48 passed (48)
+All matched files use Prettier code style!
+
 $ make build
-main.go and wails.json come from WP1 (wp/1-backend), frontend/ from WP2 (wp/2-frontend); ...
-$ make package    (without a binary)
-packaging: no app binary at build/bin/ruintan - run 'make build' first. ...
+Built '/src/build/bin/ruintan' in 17.105s.       # the real 11 MB binary
 ```
+
+The package set, proven with `go list` after `npm ci` (node_modules present):
+
+```text
+$ go list ./...                # 6 - includes frontend/node_modules/flatted/golang/pkg/flatted
+$ go list . ./backend/...      # 5 - exactly the module's own packages
+```
+
+The real binary's window class, measured under Xvfb + xprop (transcripts in Day 2):
+
+```text
+WM_CLASS(STRING) = "ruintan", "Ruintan"                          # deb launch
+WM_CLASS(STRING) = "RuinTan_0.1.0-test_aarch64.AppImage", "..."  # AppImage, FUSE launch
+```
+
+Packaging the real binary and checking every format's desktop file:
+
+```text
+$ make package VERSION=0.1.0-test
+packaging: built /src/dist/ruintan_0.1.0-test-1_arm64.deb
+packaging: built /src/dist/RuinTan_0.1.0-test_aarch64.AppImage       # 72.9 MB
+packaging: artifacts in /src/dist with SHA256SUMS for version 0.1.0-test
+
+$ dpkg -i dist/ruintan_0.1.0-test-1_arm64.deb && dpkg -s ruintan | grep Status
+Status: install ok installed
+$ lintian dist/ruintan_0.1.0-test-1_arm64.deb | grep -c '^E:'
+0
+$ desktop-file-validate packaging/assets/ruintan.desktop \
+    && appstreamcli validate packaging/assets/ruintan.metainfo.xml
+desktop-file: OK
+? Validation was successful: infos: 1, pedantic: 1
+
+deb desktop file:       Icon=ruintan,        StartupWMClass=Ruintan
+snap-root desktop file: Icon=/usr/share/icons/hicolor/scalable/apps/ruintan.svg,
+                        StartupWMClass=Ruintan
+AppImage desktop file:  Icon=ruintan,
+                        StartupWMClass=RuinTan_0.1.0-test_aarch64.AppImage
+```
+
+The AppImage also *runs*: under Xvfb in a privileged container (libfuse2 + `/dev/fuse`), a FUSE
+launch creates the window and reports exactly the class above. The deb's `Depends` comes from
+`dpkg-shlibdeps` on the real binary (Day 2 has the stub comparison).
 
 The dev image builds on both architectures:
 
@@ -401,30 +547,26 @@ $ docker build --platform linux/amd64 -f Dockerfile.dev -t ruintan-dev-amd64 .
                                                                 # amd64 (emulated), green
 ```
 
-With a WebKitGTK-linking stub at `build/bin/ruintan`, packaging produces real artifacts:
+The dependency step exactly as CI runs it, with the rebuilt image:
 
 ```text
-$ make package VERSION=0.1.0-test
-packaging: built /src/dist/RuinTan_0.1.0-test_aarch64.AppImage
-packaging: built /src/dist/ruintan_0.1.0-test-1_arm64.deb      (lintian: 0 errors)
-packaging: artifacts in /src/dist with SHA256SUMS for version 0.1.0-test
+$ docker run --rm -v "$PWD:/src" -w /src "$DEV_IMAGE" sh -c \
+    'go mod verify && govulncheck . ./backend/...'
+all modules verified
+No vulnerabilities found.
+Scanner: govulncheck@v1.11.0
+
+$ docker run --rm -v "$PWD:/src" -w /src/frontend "$DEV_IMAGE" npm audit --audit-level=critical
+found 0 vulnerabilities
 ```
 
-The deb installs inside the image with its shlibdeps-derived dependencies satisfied
-(`Status: install ok installed`), and its metadata validates:
-
-```text
-$ appstreamcli validate packaging/assets/ruintan.metainfo.xml
-? Validation was successful: infos: 1, pedantic: 1
-$ desktop-file-validate packaging/assets/ruintan.desktop        # silent = pass
-```
-
-The snap builds in the snapcraft rock (details and macOS caveats in packaging/snap/README.md):
+The snap builds in the snapcraft rock, from the snap-root the package step produced (details and
+macOS caveats in packaging/snap/README.md):
 
 ```text
 $ docker exec -w /project -e SNAPCRAFT_VERSION=0.1.0-test snapbuild \
     sh -c 'export PATH=/usr/libexec/snapcraft:$PATH; snapcraft --destructive-mode'
-Packed ruintan_0.1.0-test_arm64.snap                            # 129 MB
+Packed ruintan_0.1.0-test_arm64.snap                            # 132.7 MB
 ```
 
 Every GitHub Action is pinned to a full commit SHA with its tag as a trailing comment; re-check
@@ -434,4 +576,3 @@ any of them with:
 $ gh api repos/actions/checkout/git/ref/tags/v7.0.1 --jq .object.sha
 3d3c42e5aac5ba805825da76410c181273ba90b1
 ```
-
