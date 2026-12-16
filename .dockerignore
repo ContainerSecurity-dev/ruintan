@@ -1,0 +1,11 @@
+.git
+frontend/node_modules
+frontend/dist
+build
+dist
+*.deb
+*.AppImage
+*.snap
+.DS_Store
+.idea
+.vscode
