@@ -165,6 +165,63 @@ GitHub-page-style ID and be validator-clean, so the metainfo now uses
 element. After the fix: `Validation was successful: infos: 1, pedantic: 1` — the remaining
 `content-rating-missing` info is optional OARS metadata. The deb re-build ran green end to end.
 
+### Day 1 — snapcraft in a container: four attempts and a legacy image
+
+My decisions table originally said the snap was "untestable from this Mac" (snapd/LXD don't run in
+Docker Desktop). That was too pessimistic: `snapcore/snapcraft:stable` is amd64-only but
+destructive mode needs neither snapd nor LXD, so `docker run --platform linux/amd64` under
+Rosetta/QEMU can build the snap for real. Staging a scratch project dir (not the worktree —
+destructive mode writes `parts/`, `stage/`, `prime/` into the project) with `dist/snap-root` and
+`snap/snapcraft.yaml`, exactly the layout release.yml produces, then running snapcraft gave:
+
+Attempt 1 failed schema validation — `'adopt-info' is a required property or 'version' is a
+required property`. A bare `version-script` is not a valid top-level property; it must hang off a
+part that the top-level `adopt-info` names. Attempt 2 got one step further and failed with
+`Additional properties are not allowed ('version-script' was unexpected)` — the `dump` plugin
+does not accept `version-script` at all. The core24 way is `craftctl set version=…` inside the
+part's `override-pull`.
+
+That fix also let me delete the most fragile line in release.yml: it had pinned the release
+version by sed-editing the version-script inside the yaml. Now the version travels as the
+`SNAPCRAFT_VERSION` environment variable (snapcraft's part steps inherit the container
+environment), with `git describe` as the fallback for local builds from a real checkout:
+
+```yaml
+override-pull: |
+  craftctl default
+  if [ -n "${SNAPCRAFT_VERSION:-}" ]; then
+    v="${SNAPCRAFT_VERSION}"
+  else
+    v="$(git describe --tags --always --dirty 2>/dev/null | sed 's/^v//')"
+  fi
+  craftctl set version="${v:-0.0.0}"
+```
+
+Outcome of the third attempt is recorded below.
+
+Attempt 3 exposed the real problem with the image, not the yaml:
+
+```text
+The following snaps are required but not installed as snapcraft is running inside docker
+or podman container: core24.
+...
+/bin/sh: 26: craftctl: not found
+```
+
+`snapcore/snapcraft` is the *legacy* docker image (its docs still talk about core16/18, and the
+Docker Hub tags look untouched for years). The current Canonical-recommended container images are
+the **snapcraft rocks**, `ghcr.io/canonical/snapcraft` — and the `8_core24` tag is built for
+exactly this: an Ubuntu 24.04 image where snapcraft 8 builds core24 snaps in destructive mode
+(`--privileged` is required for overlayfs during the prime step, per Canonical's own CI scripts).
+Two bonuses: the rock is multi-arch (amd64 *and* arm64), so my smoke test now runs natively instead
+of emulated, and its pebble entrypoint passes container arguments straight to snapcraft —
+`docker run <image> snapcraft --destructive-mode` is a usage error; the invocation is
+`docker run <image> --destructive-mode`. I verified the argument convention empirically
+(`--version` alone prints `snapcraft 8.14.5`; passing `sh -c …` exits 64).
+
+release.yml and the snap README now use the rock, digest-pinned the same way as the dev image's
+base (`:8_core24@sha256:f51fc5…`, tag kept for human readability, digest authoritative).
+
 ## Surprises and problems
 
 1. **The SHA mixup that almost shipped.** I batched four `gh api repos/actions/*/releases/latest`
@@ -204,7 +261,7 @@ element. After the fix: `Validation was successful: infos: 1, pedantic: 1` — t
 | linuxdeploy for the AppImage, no appimagetool | linuxdeploy bundles the AppImage plugin (`--output appimage`) and publishes aarch64 + x86_64 builds, so the same script works on my arm64 Mac and on amd64 CI | appimagetool (more manual AppDir work) |
 | linuxdeploy pinned by release tag only | Upstream publishes no checksums (verified: no .sha256 assets, nothing in the release body) — tag pinning is the best available; noted honestly | TOFU hardcoding our own observed hash (pretends to be a checksum) |
 | Dev image is built once in CI and passed to downstream jobs as a zstd'd `docker save` artifact | Validates Dockerfile.dev as its own CI job and avoids building the ~2 GB image four times per run | rebuild per job (wasteful), GHCR push (needs secrets/registry plumbing not in scope) |
-| Snap is built only in the release workflow, best-effort (`continue-on-error`) | I cannot run snapd/LXD here; snapcore/snapcraft destructive-mode in Docker is the standard CI pattern but is untestable from this Mac before the merge | pretend it's tested (no), skip snap entirely (deliverable requires the script + yaml) |
+| Snap is built only in the release workflow, best-effort (`continue-on-error`), in the digest-pinned `ghcr.io/canonical/snapcraft:8_core24` rock | The rock is Canonical's current recommended container build env for core24 (the old `snapcore/snapcraft` images are legacy and cannot set up the core24 base); building locally with the same image proved the yaml and workflow steps for real | snapcore/snapcraft (legacy, cannot build core24), LXD in CI (nested virtualisation not needed), skip local verification (the smoke test caught three real bugs) |
 | "Dependency checks" = govulncheck + `go mod verify` + `npm audit --audit-level=critical` | That's the SIP-shaped subset that applies to this repo; a lockfile-cooldown validator needs a committed lockfile first (WP2 owns `frontend/package-lock.json`) | importing mithra's whole SIP chain (out of scope for v1, noted for the future) |
 
 ## What is left

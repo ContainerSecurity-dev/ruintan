@@ -75,14 +75,19 @@ does not ship them.
 ## Building
 
 The snap cannot be built in the dev image: snapcraft wants snapd/LXD, which Docker
-containers do not provide. The release workflow builds it in the official
-`snapcore/snapcraft:stable` image with `--destructive-mode`, after `make package`
-has assembled `dist/snap-root`:
+containers do not provide. The release workflow builds it with Canonical's snapcraft
+rock (`ghcr.io/canonical/snapcraft:8_core24`, digest-pinned in release.yml) in
+`--destructive-mode`, after `make package` has assembled `dist/snap-root`. The same
+build works locally:
 
 ```sh
-cp -r packaging/snap/snap .
-snapcraft --destructive-mode
+mkdir -p snap
+cp packaging/snap/snapcraft.yaml snap/snapcraft.yaml
+docker run --rm --privileged -v "$PWD":/project -w /project \
+  ghcr.io/canonical/snapcraft:8_core24 --destructive-mode
 ```
 
+Note the rock passes container arguments straight to `snapcraft` (its pebble
+entrypoint takes snapcraft's own arguments, so the command word is omitted).
 `snapcraft` validates `snapcraft.yaml` far better than any linter; until the release
 workflow actually runs on a tag, this YAML is best-effort and marked `grade: devel`.

@@ -1,6 +1,6 @@
 name: ruintan
 title: RuinTan
-version-script: "v=$(git describe --tags --always --dirty 2>/dev/null | sed 's/^v//'); echo ${v:-0.0.0}"
+adopt-info: ruintan
 summary: Manage Docker Sandboxes from the desktop
 description: |
   Desktop UI for Docker Sandboxes (sbx): list sandboxes and manage their
@@ -31,6 +31,14 @@ parts:
   ruintan:
     plugin: dump
     source: dist/snap-root
+    override-pull: |
+      craftctl default
+      if [ -n "${SNAPCRAFT_VERSION:-}" ]; then
+        v="${SNAPCRAFT_VERSION}"
+      else
+        v="$(git describe --tags --always --dirty 2>/dev/null | sed 's/^v//')"
+      fi
+      craftctl set version="${v:-0.0.0}"
   runtime:
     plugin: nil
     after: [ruintan]

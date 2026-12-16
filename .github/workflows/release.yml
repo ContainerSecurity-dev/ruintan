@@ -63,11 +63,11 @@ jobs:
           mkdir -p dist
           mv snap-root dist/snap-root
           mkdir -p snap
-          # pin the released version instead of the git-describe default
-          sed -i "s|^version-script:.*|version-script: echo ${GITHUB_REF_NAME#v}|" packaging/snap/snapcraft.yaml
           cp packaging/snap/snapcraft.yaml snap/snapcraft.yaml
           docker run --rm --privileged -v "$PWD:/project" -w /project \
-            snapcore/snapcraft:stable snapcraft --destructive-mode
+            -e SNAPCRAFT_VERSION="${GITHUB_REF_NAME#v}" \
+            ghcr.io/canonical/snapcraft:8_core24@sha256:f51fc5081f844bece0bb69d7b19a9c543f4666685da630dd9f9f7d0fb74e08f5 \
+            --destructive-mode
       - name: Upload the snap and extend SHA256SUMS
         env:
           GH_TOKEN: ${{ github.token }}
