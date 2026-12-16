@@ -146,6 +146,7 @@ So the root package compiles and links under the `wails` tag with the embed pres
 
 ## What is left
 
+- PR: https://github.com/ContainerSecurity-dev/ruintan/pull/2
 - For WP2: parse `"code: message"` rejections into `BridgeError` (split on the first `:`); poll `ListSandboxes` every 3 s; `ProviderInfo().message` is empty when available.
 - For WP3: the dev image picks the webkit tag per distro (`webkit2_41` on trixie/24.04+), and CI should run the untagged suite plus the tagged build in the GTK image.
 - Not done here (deliberately): no `Get`-binding on the bridge (plan.md has none), no logging layer, no events; the `integration` tests are read-only and skip without a daemon, so a full lifecycle round-trip against a real daemon remains a manual/CI-later exercise.
