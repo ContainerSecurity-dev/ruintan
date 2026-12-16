@@ -68,9 +68,8 @@ jobs:
       - name: Dependency checks
         run: |
           docker run --rm -v "$PWD:/src" -w /src "$DEV_IMAGE" sh -c '
-            if [ ! -e frontend/dist ]; then mkdir -p frontend/dist; echo ci > frontend/dist/index.html; fi
             go mod verify
-            govulncheck ./...'
+            govulncheck . ./backend/...'
 
   frontend:
     name: Frontend
@@ -85,17 +84,10 @@ jobs:
           name: dev-image
       - name: Import the dev image
         run: zstd -dc dev-image.tar.zst | docker load
-      - name: Frontend lint, tests and audit
-        run: |
-          if [ ! -f frontend/package.json ]; then
-            echo "::notice::frontend/ is not present yet (WP2, wp/2-frontend); skipping frontend checks"
-            exit 0
-          fi
-          docker run --rm -v "$PWD:/src" -w /src/frontend "$DEV_IMAGE" sh -c '
-            npm ci
-            npm run lint --if-present
-            CI=true npm test
-            npm audit --audit-level=critical'
+      - name: Frontend lint, tests and format check
+        run: make test-frontend DEV_IMAGE="$DEV_IMAGE"
+      - name: Frontend audit
+        run: docker run --rm -v "$PWD:/src" -w /src/frontend "$DEV_IMAGE" npm audit --audit-level=critical
 
   build:
     name: Wails build
@@ -111,16 +103,13 @@ jobs:
       - name: Import the dev image
         run: zstd -dc dev-image.tar.zst | docker load
       - name: Build the app in the dev image
-        run: |
-          if [ ! -f wails.json ] || [ ! -f main.go ]; then
-            echo "::notice::wails.json/main.go are not present yet (WP1, wp/1-backend); skipping the wails build"
-            exit 0
-          fi
-          make build DEV_IMAGE="$DEV_IMAGE"
+        run: make build DEV_IMAGE="$DEV_IMAGE"
+      - name: Vet the wails build with the real frontend
+        run: make vet-wails DEV_IMAGE="$DEV_IMAGE"
       - name: Upload the binary
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: app-binary
           path: build/bin/ruintan
-          if-no-files-found: ignore
+          if-no-files-found: error
           retention-days: 7

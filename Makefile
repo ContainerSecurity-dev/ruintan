@@ -5,6 +5,8 @@ DIST ?= dist
 VERSION ?=
 # Ubuntu 24.04 ships WebKitGTK 4.1 only; Wails defaults to the 4.0 API (See ADR-001.)
 BUILD_TAGS := webkit2_41
+# ./... would descend into frontend/node_modules after npm ci.
+GO_PACKAGES := . ./backend/...
 
 HAVE_IMAGE = $(shell docker image inspect "$(DEV_IMAGE)" >/dev/null 2>&1 && echo yes || echo no)
 
@@ -13,10 +15,8 @@ define require_image
 endef
 
 RUN = docker run --rm -v $(CURDIR):/src -w /src $(DEV_IMAGE)
-# go vet/test load the whole module; main.go (WP1) embeds frontend/dist (WP2).
-GO_PRECHECK = if [ ! -e frontend/dist ]; then mkdir -p frontend/dist; echo ci > frontend/dist/index.html; fi
 
-.PHONY: image lint vet test test-backend test-frontend build package check clean
+.PHONY: image lint vet vet-wails test test-backend test-frontend build package check clean
 
 image:
 	docker build -f Dockerfile.dev -t $(DEV_IMAGE) .
@@ -29,21 +29,26 @@ lint:
 
 vet:
 	$(require_image)
-	$(RUN) sh -c '$(GO_PRECHECK); go vet ./...'
+	$(RUN) go vet $(GO_PACKAGES)
+
+# main.go embeds frontend/dist, so this only works after 'make build'.
+vet-wails:
+	$(require_image)
+	$(RUN) go vet -tags "wails,webkit2_41" $(GO_PACKAGES)
 
 test-backend:
 	$(require_image)
-	$(RUN) sh -c '$(GO_PRECHECK); go test ./...'
+	$(RUN) go test $(GO_PACKAGES)
 
 test-frontend:
 	$(require_image)
-	$(RUN) sh -c 'if [ ! -f frontend/package.json ]; then echo "frontend/ is missing - WP2 (wp/2-frontend) has not merged yet; nothing to test" >&2; exit 1; fi; cd frontend && npm ci && CI=true npm test'
+	$(RUN) sh -c 'cd frontend && npm ci && npm run lint && CI=true npm test && npm run format:check'
 
 test: test-backend test-frontend
 
 build:
 	$(require_image)
-	$(RUN) sh -c 'if [ ! -f main.go ] || [ ! -f wails.json ] || [ ! -f frontend/package.json ]; then echo "main.go and wails.json come from WP1 (wp/1-backend), frontend/ from WP2 (wp/2-frontend); until both merge, wails build cannot run" >&2; exit 1; fi; wails build -tags $(BUILD_TAGS) -platform linux/$(ARCH)'
+	$(RUN) sh -c 'wails build -tags "wails,$(BUILD_TAGS)" -platform linux/$(ARCH)'
 
 package:
 	$(require_image)

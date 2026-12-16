@@ -20,12 +20,7 @@ jobs:
       - name: Build the dev image
         run: docker build -f Dockerfile.dev -t ruintan-dev:release .
       - name: Build the app
-        run: |
-          if [ ! -f wails.json ] || [ ! -f main.go ] || [ ! -f frontend/package.json ]; then
-            echo "main.go/wails.json (WP1) and frontend/ (WP2) must be merged before releasing" >&2
-            exit 1
-          fi
-          make build DEV_IMAGE=ruintan-dev:release
+        run: make build DEV_IMAGE=ruintan-dev:release
       - name: Package .deb and AppImage
         run: make package DEV_IMAGE=ruintan-dev:release VERSION="${GITHUB_REF_NAME#v}"
       - name: Upload the snap root

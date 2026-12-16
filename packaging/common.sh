@@ -15,10 +15,7 @@ die() {
 
 require_binary() {
   if [ ! -f "$REPO_ROOT/$BIN" ]; then
-    die "no app binary at $BIN - run 'make build' first.
-The binary cannot exist until WP1 (wp/1-backend) lands main.go, app.go and
-wails.json, and WP2 (wp/2-frontend) lands frontend/. Until those branches
-merge, 'make build' and 'make package' fail here by design."
+    die "no app binary at $BIN - run 'make build' first."
   fi
 }
 
