@@ -10,9 +10,9 @@ RuinTan talks to the local Docker Sandboxes daemon (`sandboxd`) through the [Doc
 
 One window that supervises the sandboxes on your machine:
 
-- sandbox table with status badges (nine statuses, refreshed every few seconds)
+- sandbox table (name, status, image, kits, created) with status badges, refreshed every 3 seconds
 - create (display name), start, stop, delete with confirmation
-- status filter, daemon-unavailable banner with the CLI fix, system theme
+- status filter, daemon-unavailable state with a Retry button and a one-sentence reason, system theme
 
 It is deliberately not a wrapper for the whole `sbx` CLI yet — see the [feature map](docs/feature-map.md) for what comes next (terminal, agent launcher, files, network policy, secrets, kits, cloud).
 
@@ -35,10 +35,11 @@ Details and troubleshooting: [docs/install-ubuntu.md](docs/install-ubuntu.md).
 All tooling runs in a container, so nothing has to be installed on the host except Docker.
 
 ```bash
-make image      # build the dev image (Go, Node, Wails, GTK/WebKit)
-make test       # go test + frontend tests
+make image      # build the dev image (Go 1.27, Node, Wails v2, GTK/WebKitGTK)
+make test       # go test + frontend tests (incl. frontend lint and format check)
 make build      # build the Linux binary into build/bin
-make package    # .deb, AppImage, snap into dist/
+make package    # .deb and AppImage into dist/ (snap source root; the snap is built in CI)
+make check      # lint + vet + test
 ```
 
 Architecture in two sentences: the frontend never touches the SDK — it calls Wails-bound methods on `App`, which talks to a `Provider` interface over SDK-independent domain types; only `backend/provider/local` imports the SDK. The decisions live in the [ADRs](docs/adr/).

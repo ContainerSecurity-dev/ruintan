@@ -6,15 +6,15 @@ The rule for the map: a feature lands only when RuinTan can do it honestly — f
 
 ## v1 — supervisory core (this release)
 
-| Feature                                                   | Status |
-| --------------------------------------------------------- | ------ |
-| Sandbox table: name, status, image, kits, labels, created | Done   |
-| Status badges for all nine domain statuses                | Done   |
-| Status filter                                             | Done   |
-| Create sandbox (display name, default workload)           | Done   |
-| Start, stop, delete with confirmation                     | Done   |
-| Daemon-unavailable banner with CLI hints                  | Done   |
-| System theme (light/dark)                                 | Done   |
+| Feature                                           | Status |
+| ------------------------------------------------- | ------ |
+| Sandbox table: name, status, image, kits, created | Done   |
+| Status badges for all nine domain statuses        | Done   |
+| Status filter                                     | Done   |
+| Create sandbox (display name, default workload)   | Done   |
+| Start, stop, delete with confirmation             | Done   |
+| Daemon-unavailable state with Retry               | Done   |
+| System theme (light/dark)                         | Done   |
 
 Everything below is **not in v1**.
 
@@ -25,7 +25,7 @@ Everything below is **not in v1**.
 | Terminal into a sandbox                                                      | `sbx exec`, `sbx attach`                                                      | Narwhal's shells and terminals         |
 | Agent launcher: create a sandbox for an agent with a workspace folder picker | `sbx create AGENT PATH` (agents: claude, codex, copilot, cursor, and friends) | Narwhal's setup cards and agent picker |
 | File transfer: copy files in and out, read files the sandbox hands back      | `sbx cp`                                                                      | Narwhal's work and artifacts           |
-| Sandbox inspector: published ports, bindings, failure details                | `sbx inspect`                                                                 | Narwhal's sandbox views                |
+| Sandbox inspector: labels, published ports, bindings, failure details        | `sbx inspect`                                                                 | Narwhal's sandbox views                |
 | Disk hygiene: usage view and prune stopped sandboxes                         | `sbx df`, `sbx prune`                                                         | —                                      |
 | Daemon log viewer                                                            | `sbx daemon logs`                                                             | —                                      |
 
@@ -44,13 +44,13 @@ Everything below is **not in v1**.
 
 The `Provider` interface was designed so this is a new implementation, not a redesign ([ADR-007](adr/adr_007_cloud_ready_provider.md)).
 
-| Feature                                           | Rides on                                           |
-| ------------------------------------------------- | -------------------------------------------------- |
-| Cloud sandboxes with the same table and lifecycle | Sandboxes API / SDK (`NewCloudClient`)             |
-| Cloud sizing and TTL management                   | `--cpus`/`--memory`/`--ttl` (API: sizes, timeouts) |
-| Move sandboxes between local and cloud            | `sbx move`                                         |
-| Scheduled runs                                    | `sbx schedule`                                     |
-| Volumes and snapshots                             | `sbx volume`, API snapshots                        |
+| Feature                                           | Rides on                                 |
+| ------------------------------------------------- | ---------------------------------------- |
+| Cloud sandboxes with the same table and lifecycle | Sandboxes API / SDK (`NewCloudClient`)   |
+| Cloud sizing and TTL management                   | `--cpus`/`--memory` on create, `sbx ttl` |
+| Move sandboxes between local and cloud            | `sbx move`                               |
+| Scheduled runs                                    | `sbx schedule`                           |
+| Volumes and snapshots                             | `sbx volume`, API snapshots              |
 
 Cloud features arrive behind a provider switch, so local-only users see none of them.
 

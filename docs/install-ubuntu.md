@@ -67,21 +67,31 @@ sbx daemon status
 
 ## Install RuinTan
 
-Download the release for your architecture from [GitHub Releases](https://github.com/ContainerSecurity-dev/ruintan/releases) and pick a format. The RuinTan binary needs GTK3 and WebKitGTK at runtime; how you get them depends on the format.
+No release artifacts are published yet. Until a release lands on [GitHub Releases](https://github.com/ContainerSecurity-dev/ruintan/releases), build from source — all tooling runs in a container, so the host needs only Docker:
+
+```console
+git clone https://github.com/ContainerSecurity-dev/ruintan.git
+cd ruintan
+make image     # dev image: Go, Node, Wails v2, GTK/WebKitGTK (Ubuntu 24.04)
+make build     # Linux binary into build/bin/
+make package   # .deb and AppImage into dist/, with SHA256SUMS
+```
+
+When releases are published, pick a format. The RuinTan binary needs GTK3 and WebKitGTK at runtime; how you get them depends on the format. (Package names below are Ubuntu 24.04's; the 64-bit time_t transition renamed the GTK packages to `…t64` on that release.)
 
 ### Option A: deb (recommended)
 
 ```console
-sudo apt install ./ruintan_<version>_amd64.deb
+sudo apt install ./ruintan_<version>-1_amd64.deb
 ```
 
-Installing with `apt` (rather than `dpkg -i`) resolves `libgtk-3-0` and `libwebkit2gtk-4.1-0` from your Ubuntu repositories automatically. Launch with `ruintan` or from your desktop's application menu.
+Installing with `apt` (rather than `dpkg -i`) resolves the GTK3 and WebKitGTK runtime packages from your Ubuntu repositories automatically. Launch with `ruintan` or from your desktop's application menu.
 
 ### Option B: AppImage
 
 ```console
-chmod +x ruintan_<version>_amd64.AppImage
-./ruintan_<version>_amd64.AppImage
+chmod +x RuinTan_<version>_amd64.AppImage
+./RuinTan_<version>_amd64.AppImage
 ```
 
 An AppImage needs FUSE to run. On a fresh Ubuntu this is usually the missing piece — install it with:
@@ -90,25 +100,19 @@ An AppImage needs FUSE to run. On a fresh Ubuntu this is usually the missing pie
 sudo apt install libfuse2t64    # Ubuntu 24.04
 ```
 
-On Ubuntu 22.04 the package is `libfuse2`. Alternatively skip FUSE entirely with `./ruintan_*.AppImage --appimage-extract-and-run`.
+On Ubuntu 22.04 the package is `libfuse2`. Alternatively skip FUSE entirely with `./RuinTan_*.AppImage --appimage-extract-and-run`.
 
 ### Option C: snap
 
-When the snap is published:
-
-```console
-sudo snap install ruintan
-```
-
-Until then you can sideload a `.snap` artifact from the releases page. Note the confinement caveat in the troubleshooting section below — a snap that can't reach the daemon socket shows the same symptom as the daemon being down.
+There is no snap to install yet. It is a work in progress with a known confinement gap: the daemon's socket lives under hidden dotfile paths (`~/.local/state/sandboxes/…`), which strict snap confinement does not grant access to, so a strict snap cannot reach the daemon at all until it ships with the required interface grants. The evaluation is tracked in [ADR-006](adr/adr_006_packaging_targets.md); until then, use the deb or AppImage.
 
 ## Troubleshooting
 
-RuinTan shows a banner at the top when it cannot talk to the sandbox daemon. The banner's message tells you which of these cases you're in; the fixes are CLI-side, not app-side.
+When RuinTan cannot talk to the sandbox daemon, it shows a full-screen state whose message names the fix — the fixes themselves are CLI-side, not app-side. Press Retry after fixing the cause; that state does not poll on its own.
 
 ### Daemon not running
 
-Symptom: banner says the local daemon is not running; `sbx ls` in a terminal fails the same way.
+Symptom: the message says the local daemon is not running; `sbx ls` in a terminal fails the same way.
 
 ```console
 sbx daemon status
@@ -126,34 +130,28 @@ If that doesn't help, run `sbx diagnose` again; it's the first thing any bug rep
 
 ### Not signed in
 
-Symptom: banner asks you to sign in; `sbx ls` prints a not-authenticated error.
+Symptom: the message asks you to sign in; `sbx ls` prints a not-authenticated error.
 
 ```console
 sbx login
 ```
 
-Re-login takes effect on the next list refresh — RuinTan polls every few seconds (see [ADR-005](adr/adr_005_polling_vs_events.md)), so no restart needed.
-
 ### WebKitGTK missing
 
 Symptom: the window never opens, and launching from a terminal prints something like `error while loading shared libraries: libwebkit2gtk-4.1.so.0`.
 
-The deb installs this for you; AppImage and snap users may need it explicitly:
+The deb installs this for you (its dependencies are computed from the binary's actual library needs); AppImage users may need it explicitly:
 
 ```console
-sudo apt install libgtk-3-0 libwebkit2gtk-4.1-0
+sudo apt install libgtk-3-0t64 libwebkit2gtk-4.1-0
 ```
 
 ### Sandboxes fail to create while the app is fine
 
 Symptom: the list loads, but every create ends in `failed`. That's a daemon-side problem, not RuinTan's. Check KVM (step 3 above), check the daemon log (`sbx daemon logs`), and check disk (`sbx df`). The [official troubleshooting page](https://docs.docker.com/ai/sandboxes/troubleshooting/) covers the daemon-side causes in depth — the `running (not responding)` state, eCryptfs state directories, and page-size mismatches all live there.
 
-### The snap can't see the daemon
-
-Strict snap confinement does not grant access to hidden files in your home directory, and the daemon's socket lives under `~/.local/state/sandboxes/…` — a dotfile path. A strictly confined snap therefore reports the daemon as unavailable no matter what. This is a known packaging limitation tracked in [ADR-006](adr/adr_006_packaging_targets.md); until the snap ships with the required interface grants, use the deb or AppImage.
-
 ## What's next
 
 - [User guide](user-guide.md) for the v1 features.
 - [Feature map](feature-map.md) for where RuinTan is heading.
-- Bugs and missing features: [open an issue](https://github.com/ContainerSecurity-dev/ruintan/issues). Include the output of `sbx version`, `sbx diagnose`, and `sbx daemon logs --tail 100`.
+- Bugs and missing features: [open an issue](https://github.com/ContainerSecurity-dev/ruintan/issues). Include the output of `sbx version`, `sbx diagnose`, and `sbx daemon logs`.
