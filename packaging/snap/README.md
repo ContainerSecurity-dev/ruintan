@@ -77,8 +77,8 @@ does not ship them.
 The snap cannot be built in the dev image: snapcraft wants snapd/LXD, which Docker
 containers do not provide. The release workflow builds it with Canonical's snapcraft
 rock (`ghcr.io/canonical/snapcraft:8_core24`, digest-pinned in release.yml) in
-`--destructive-mode`, after `make package` has assembled `dist/snap-root`. The same
-build works locally:
+`--destructive-mode`, after `make package` has assembled `dist/snap-root`. On Linux,
+the same build works locally:
 
 ```sh
 mkdir -p snap
@@ -87,7 +87,25 @@ docker run --rm --privileged -v "$PWD":/project -w /project \
   ghcr.io/canonical/snapcraft:8_core24 --destructive-mode
 ```
 
-Note the rock passes container arguments straight to `snapcraft` (its pebble
-entrypoint takes snapcraft's own arguments, so the command word is omitted).
+On macOS the bind mount above fails: snapcraft writes `user.*` extended attributes
+while staging packages, and Docker Desktop's virtiofs bridge does not carry Linux
+xattrs. Copy the project into the container instead:
+
+```sh
+docker run -d --privileged --name snapbuild \
+  --entrypoint sleep ghcr.io/canonical/snapcraft:8_core24 infinity
+docker exec snapbuild mkdir -p /project
+docker cp snap/snapcraft.yaml snapbuild:/project/snap/
+docker cp -r dist/snap-root snapbuild:/project/dist/
+docker exec -w /project snapbuild snapcraft --destructive-mode
+docker cp snapbuild:/project/ruintan_*.snap .
+docker rm -f snapbuild
+```
+
+Two quirks worth knowing: the rock passes container arguments straight to `snapcraft`
+(its pebble entrypoint takes snapcraft's own arguments, so the command word is
+omitted), and `craftctl` is on the pebble service PATH but not the image's default
+PATH — `docker exec` needs `PATH=/usr/libexec/snapcraft:$PATH` exported first.
+
 `snapcraft` validates `snapcraft.yaml` far better than any linter; until the release
 workflow actually runs on a tag, this YAML is best-effort and marked `grade: devel`.

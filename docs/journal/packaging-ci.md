@@ -270,6 +270,42 @@ not the image's default PATH. Via `docker run` (pebble path) scriptlets find cra
 uses `docker run`, so it gets the right PATH; my exec-based workaround needs
 `PATH=/usr/libexec/snapcraft:$PATH` prepended.
 
+### Day 1 — snap, attempt 6: a real 129 MB snap
+
+```text
+Packed ruintan_0.1.0-test_arm64.snap
+snapcraft-exit=0
+```
+
+And the packed metadata is exactly right:
+
+```text
+name: ruintan
+version: 0.1.0-test        <- SNAPCRAFT_VERSION passed through to the scriptlet, as designed
+confinement: strict
+grade: devel
+plugs: [... desktop, x11, wayland, network,] docker
+```
+
+The build itself only linter-flagged two things, both explainable. 24 "unused library" entries
+(libunwind, libvulkan, …) come from staging the whole WebKitGTK/GTK runtime closure while the stub
+binary links none of it — the real Wails binary will use them. And one real finding:
+
+```text
+Icon 'ruintan' specified in desktop file not found in prime directory
+```
+
+The icons *were* in prime at `usr/share/icons/hicolor/{256x256,scalable}/apps/ruintan.{png,svg}`,
+but snapcraft's desktop-file linter wants an in-snap path it can resolve — snapd does no host
+icon-theme lookup. Canonical's own docs show the pattern: rewrite the bare `Icon=` name to an
+absolute path inside the snap. That sed now runs in build-snap.sh *on the snap's copy only* —
+the deb and AppImage keep the bare XDG name, which is correct for them (an absolute `/usr/...`
+path would be wrong inside a mounted AppImage).
+
+Attempt 7 rebuilt with that fix: `Packed ruintan_0.1.0-test_arm64.snap`, exit 0, and the icon
+warning is gone. Only the stub-explained "unused library" notes remain.
+
+
 
 ## Surprises and problems
 
@@ -315,8 +351,87 @@ uses `docker run`, so it gets the right PATH; my exec-based workaround needs
 
 ## What is left
 
-(to be filled as work proceeds)
+Honest inventory of what this branch does *not* prove:
+
+1. **No real binary anywhere.** WP1 (`main.go`, `app.go`, `wails.json`) and WP2 (`frontend/`) are
+   unmerged, so `wails build` never ran and every binary-shaped artifact was produced by a stub
+   that links WebKitGTK 4.1 + GTK3 but has no UI. The stub proves the *packaging* machinery
+   (shlibdeps, linuxdeploy, snapcraft, lintian, validators); it proves nothing about the app.
+2. **The workflows have never run on GitHub.** actionlint validates syntax, schema and
+   expression types, but the first real execution of ci.yml/release.yml happens on this PR's CI
+   run — expect the first push to main to be the actual shakedown.
+3. **Snap publishing.** The `docker` plug is super-privileged: it never auto-connects and needs
+   a store declaration on a published snap (README documents this). Nothing here can test
+   against a real snapd.
+4. **appimagetool's runtime download is unpinned upstream** (a `continuous` release, fetched at
+   build time with no checksum) — accepted gap, see surprises #6.
+5. **amd64 was verified emulated, not native.** Emulation could not exec the AppImage runtime at
+   all; CI's native amd64 runners will exercise more than this Mac could.
+6. **`StartupWMClass=RuinTan` in the desktop file is a coordination point** with WP1: the wails
+   window class must match for dock grouping. Flagged for the WP1 reviewer.
 
 ## How to verify
 
-(to be filled at the end, with real command output)
+Everything below ran for real on this arm64 Mac (Docker Desktop), unless marked otherwise.
+Tools run inside the dev image, never on the host.
+
+```text
+$ make lint          # shellcheck + yamllint + actionlint inside the image  -> clean
+$ make vet test-backend
+?   github.com/ContainerSecurity-dev/ruintan/backend/domain    [no test files]
+?   github.com/ContainerSecurity-dev/ruintan/backend/provider  [no test files]
+```
+
+Pre-merge failure paths behave as designed:
+
+```text
+$ make test-frontend
+frontend/ is missing - WP2 (wp/2-frontend) has not merged yet; nothing to test
+$ make build
+main.go and wails.json come from WP1 (wp/1-backend), frontend/ from WP2 (wp/2-frontend); ...
+$ make package    (without a binary)
+packaging: no app binary at build/bin/ruintan - run 'make build' first. ...
+```
+
+The dev image builds on both architectures:
+
+```text
+$ make image                                                    # arm64, ~4 min
+$ docker build --platform linux/amd64 -f Dockerfile.dev -t ruintan-dev-amd64 .
+                                                                # amd64 (emulated), green
+```
+
+With a WebKitGTK-linking stub at `build/bin/ruintan`, packaging produces real artifacts:
+
+```text
+$ make package VERSION=0.1.0-test
+packaging: built /src/dist/RuinTan_0.1.0-test_aarch64.AppImage
+packaging: built /src/dist/ruintan_0.1.0-test-1_arm64.deb      (lintian: 0 errors)
+packaging: artifacts in /src/dist with SHA256SUMS for version 0.1.0-test
+```
+
+The deb installs inside the image with its shlibdeps-derived dependencies satisfied
+(`Status: install ok installed`), and its metadata validates:
+
+```text
+$ appstreamcli validate packaging/assets/ruintan.metainfo.xml
+? Validation was successful: infos: 1, pedantic: 1
+$ desktop-file-validate packaging/assets/ruintan.desktop        # silent = pass
+```
+
+The snap builds in the snapcraft rock (details and macOS caveats in packaging/snap/README.md):
+
+```text
+$ docker exec -w /project -e SNAPCRAFT_VERSION=0.1.0-test snapbuild \
+    sh -c 'export PATH=/usr/libexec/snapcraft:$PATH; snapcraft --destructive-mode'
+Packed ruintan_0.1.0-test_arm64.snap                            # 129 MB
+```
+
+Every GitHub Action is pinned to a full commit SHA with its tag as a trailing comment; re-check
+any of them with:
+
+```text
+$ gh api repos/actions/checkout/git/ref/tags/v7.0.1 --jq .object.sha
+3d3c42e5aac5ba805825da76410c181273ba90b1
+```
+
