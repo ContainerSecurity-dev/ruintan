@@ -52,4 +52,4 @@ package:
 check: lint vet test
 
 clean:
-	rm -rf $(DIST)
+	rm -rf $(DIST) build/bin

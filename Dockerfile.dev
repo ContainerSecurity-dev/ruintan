@@ -59,14 +59,16 @@ RUN go install github.com/wailsapp/wails/v2/cmd/wails@${WAILS_VERSION} \
     && actionlint --version \
     && govulncheck -version
 
+# Static-PIE ELFs (AppImage runtimes) do not exec under binfmt emulation; verify
+# the ELF machine instead. linuxdeploy runs for real in build-appimage.sh.
 RUN set -eux; \
     case "${TARGETARCH}" in \
-      amd64) linuxdeploy_arch=x86_64 ;; \
-      arm64) linuxdeploy_arch=aarch64 ;; \
+      amd64) linuxdeploy_arch=x86_64; elf_machine=x86-64 ;; \
+      arm64) linuxdeploy_arch=aarch64; elf_machine=aarch64 ;; \
     esac; \
     curl -fsSLo /usr/local/bin/linuxdeploy \
       "https://github.com/linuxdeploy/linuxdeploy/releases/download/${LINUXDEPLOY_VERSION}/linuxdeploy-${linuxdeploy_arch}.AppImage"; \
     chmod +x /usr/local/bin/linuxdeploy; \
-    APPIMAGE_EXTRACT_AND_RUN=1 /usr/local/bin/linuxdeploy --version
+    file /usr/local/bin/linuxdeploy | grep -q "${elf_machine}"
 
 WORKDIR /src

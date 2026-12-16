@@ -222,6 +222,55 @@ of emulated, and its pebble entrypoint passes container arguments straight to sn
 release.yml and the snap README now use the rock, digest-pinned the same way as the dev image's
 base (`:8_core24@sha256:f51fc5…`, tag kept for human readability, digest authoritative).
 
+### Day 1 — amd64 parity: emulation cannot exec AppImages
+
+CI runs amd64 natively, my Mac builds it emulated — worth proving the Dockerfile works for both.
+The first amd64 attempt failed in `apt-get` (exit 100; a transient emulation hiccup — a plain
+retry got past it). The retry sailed through apt, Go, Node and the `go install` tools… and died
+at linuxdeploy:
+
+```text
++ APPIMAGE_EXTRACT_AND_RUN=1 /usr/local/bin/linuxdeploy --version
+/bin/sh: 1: /usr/local/bin/linuxdeploy: Exec format error
+```
+
+That was worth investigating rather than shrugging off. Two probes isolated it: a static
+`busybox:amd64` image runs fine under emulation (`amd64-elf-ok`), and the downloaded
+linuxdeploy-x86_64.AppImage is a perfectly valid `ELF 64-bit LSB pie executable, x86-64,
+static-pie linked` — 19.4 MB, correct file. Conclusion: Docker Desktop's binfmt emulation execs
+static ET_EXEC amd64 ELFs but **not static-PIE ones** — and every type-2 AppImage runtime is
+static-pie by design. I reproduced it in a bare `--platform linux/amd64 ubuntu:24.04` container.
+
+The fix is not "skip the check on amd64" — CI is native amd64, where exec works, and weakening CI
+for a purely local reason would be backwards. The Dockerfile now verifies the download's ELF
+machine type with `file` (`x86-64` / `aarch64` per target arch) instead of exec-ing it at
+image-build time; the functional check happens where it matters, in `build-appimage.sh` when
+linuxdeploy actually runs. After that, the amd64 image builds green.
+
+### Day 1 — snap, attempts 4–6: the macOS bind mount is not a Linux filesystem
+
+With the rock, snapcraft finally accepted the yaml and pulled and built the parts — then failed
+staging:
+
+```text
+Failed to write attribute 'user.craft_parts.origin_stage_package' on
+'/project/parts/runtime/.../libpixman-1.so.0.42.2'
+Recommended resolution: Make sure your filesystem supports extended attributes.
+```
+
+`/project` was a Docker Desktop bind mount from macOS, and Linux `user.*` xattrs do not survive
+the virtiofs bridge. GitHub runners have a native filesystem, so release.yml is correct as
+written — this is a local-verification problem only. Workaround for the smoke test: `docker cp`
+the project into the container (native overlayfs) and run snapcraft there.
+
+One subtlety the workaround exposed: inside the rock, `craftctl` lives at
+`/usr/libexec/snapcraft/craftctl`, which is on the PATH of the pebble `snapcraft` *service* but
+not the image's default PATH. Via `docker run` (pebble path) scriptlets find craftctl; via
+`docker exec` they do not, and the override-pull fails with `craftctl: command not found`. CI
+uses `docker run`, so it gets the right PATH; my exec-based workaround needs
+`PATH=/usr/libexec/snapcraft:$PATH` prepended.
+
+
 ## Surprises and problems
 
 1. **The SHA mixup that almost shipped.** I batched four `gh api repos/actions/*/releases/latest`
