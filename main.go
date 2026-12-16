@@ -28,6 +28,8 @@ func main() {
 		MinHeight:        480,
 		AssetServer:      &assetserver.Options{Assets: assets},
 		BackgroundColour: &options.RGBA{R: 27, G: 38, B: 54, A: 1},
+		OnStartup:        app.startup,
+		ErrorFormatter:   bridgeError,
 		Bind: []interface{}{
 			app,
 		},
