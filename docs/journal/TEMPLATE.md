@@ -1,7 +1,7 @@
-# <Work package title>
+# {Work package title}
 
-Agent: <model>
-Started: <date>
+Agent: {model}
+Started: {date}
 
 ## The goal
 

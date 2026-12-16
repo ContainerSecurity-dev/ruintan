@@ -1,0 +1,8 @@
+{
+  // Docs are prose and tables; a hard 80-column wrap churns every edit for no
+  // gain and is impossible inside tables. All other rules stay at defaults.
+  "config": {
+    "default": true,
+    "MD013": false
+  }
+}

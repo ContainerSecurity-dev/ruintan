@@ -10,25 +10,25 @@ Go errors cannot cross the Wails bridge as themselves. The SDK's `Error` type ha
 
 Every rejected bridge promise carries `{ code, message }` (`domain.Error`). The five codes describe **what the user can do about the failure**, not what broke:
 
-| Code | User-facing meaning | UI behavior |
-| ---- | -------------------- | ----------- |
-| `daemon_unavailable` | The local environment isn't usable right now | Banner with the CLI fix; keep last list visible |
-| `not_found` | The sandbox is gone | Refresh the list |
-| `invalid_input` | The request was wrong (usually the create form) | Field-level error |
-| `conflict` | The sandbox's state doesn't allow the action, the name is taken, or a limit was hit | Toast plus refresh |
-| `internal` | Nothing actionable | Generic error toast |
+| Code                 | User-facing meaning                                                                 | UI behavior                                     |
+| -------------------- | ----------------------------------------------------------------------------------- | ----------------------------------------------- |
+| `daemon_unavailable` | The local environment isn't usable right now                                        | Banner with the CLI fix; keep last list visible |
+| `not_found`          | The sandbox is gone                                                                 | Refresh the list                                |
+| `invalid_input`      | The request was wrong (usually the create form)                                     | Field-level error                               |
+| `conflict`           | The sandbox's state doesn't allow the action, the name is taken, or a limit was hit | Toast plus refresh                              |
+| `internal`           | Nothing actionable                                                                  | Generic error toast                             |
 
 The provider layer folds SDK and connect errors into these codes:
 
-| Source | Mapped to | Notes |
-| ------ | --------- | ----- |
-| Socket `ENOENT` / `ECONNREFUSED` (daemon not running) | `daemon_unavailable` | Message: start it with `sbx daemon start` |
-| `unauthenticated`, `permission_denied` | `daemon_unavailable` | Signing in (`sbx login`) is an environment fix, not a request fix; the message says which |
-| `unavailable`, `unsupported`, `unimplemented` | `daemon_unavailable` | Includes "this `sbx` version doesn't support the operation" — fix is updating `docker-sbx` |
-| `not_found`, `gone` | `not_found` | |
-| `invalid_argument`, `out_of_range`, `request_too_large`, `unsupported_media_type` | `invalid_input` | |
-| `conflict`, `already_exists`, `failed_precondition`, `resource_exhausted` | `conflict` | Covers `SANDBOX_NOT_RUNNING` and `NAME_IN_USE` reasons, and rate limits |
-| `internal`, `upstream_error`, `deadline_exceeded`, everything else | `internal` | |
+| Source                                                                            | Mapped to            | Notes                                                                                      |
+| --------------------------------------------------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------ |
+| Socket `ENOENT` / `ECONNREFUSED` (daemon not running)                             | `daemon_unavailable` | Message: start it with `sbx daemon start`                                                  |
+| `unauthenticated`, `permission_denied`                                            | `daemon_unavailable` | Signing in (`sbx login`) is an environment fix, not a request fix; the message says which  |
+| `unavailable`, `unsupported`, `unimplemented`                                     | `daemon_unavailable` | Includes "this `sbx` version doesn't support the operation" — fix is updating `docker-sbx` |
+| `not_found`, `gone`                                                               | `not_found`          |                                                                                            |
+| `invalid_argument`, `out_of_range`, `request_too_large`, `unsupported_media_type` | `invalid_input`      |                                                                                            |
+| `conflict`, `already_exists`, `failed_precondition`, `resource_exhausted`         | `conflict`           | Covers `SANDBOX_NOT_RUNNING` and `NAME_IN_USE` reasons, and rate limits                    |
+| `internal`, `upstream_error`, `deadline_exceeded`, everything else                | `internal`           |                                                                                            |
 
 Rules:
 

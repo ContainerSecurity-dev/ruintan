@@ -25,17 +25,17 @@ A status filter narrows the list to one status at a time (e.g. only `running`); 
 
 ### What the statuses mean
 
-| Status | Meaning | What you can do |
-| ------ | ------- | --------------- |
-| `creating` | The daemon is building the sandbox | Wait; it becomes `starting`, then `running` |
-| `starting` | The sandbox is booting | Wait |
-| `running` | The sandbox is up | Stop, delete |
-| `degraded` | Up, but something is wrong (e.g. not responding) | Stop, delete — or check `sbx daemon logs` |
-| `stopping` | Shutting down | Wait |
-| `stopped` | Saved on disk; its state survives | Start, delete |
-| `deleting` | Being removed | Nothing; the row disappears when done |
-| `failed` | The daemon gave up on it | Start (retry), delete |
-| `unknown` | The daemon reported a status this version doesn't understand | Any action — it either works and refreshes, or fails with an error message |
+| Status     | Meaning                                                      | What you can do                                                            |
+| ---------- | ------------------------------------------------------------ | -------------------------------------------------------------------------- |
+| `creating` | The daemon is building the sandbox                           | Wait; it becomes `starting`, then `running`                                |
+| `starting` | The sandbox is booting                                       | Wait                                                                       |
+| `running`  | The sandbox is up                                            | Stop, delete                                                               |
+| `degraded` | Up, but something is wrong (e.g. not responding)             | Stop, delete — or check `sbx daemon logs`                                  |
+| `stopping` | Shutting down                                                | Wait                                                                       |
+| `stopped`  | Saved on disk; its state survives                            | Start, delete                                                              |
+| `deleting` | Being removed                                                | Nothing; the row disappears when done                                      |
+| `failed`   | The daemon gave up on it                                     | Start (retry), delete                                                      |
+| `unknown`  | The daemon reported a status this version doesn't understand | Any action — it either works and refreshes, or fails with an error message |
 
 `stopped` sandboxes keep everything inside them — installed packages, pulled images, files — so starting one again resumes where it left off. Deleting one destroys its disk and everything on it. That asymmetry is the whole point of having two buttons.
 
@@ -53,7 +53,7 @@ Actions are per-row and always confirmed where they matter:
 
 - **Start** — offered on stopped and failed sandboxes. The row flips through `starting` to `running`.
 - **Stop** — offered on running and degraded sandboxes. The row settles in `stopped`; nothing is lost.
-- **Delete** — offered on anything not already deleting. It asks for confirmation, because deleting removes the sandbox's filesystem and every image and package inside it — there is no undo. Files in your host working tree are unaffected (only the sandbox's own contents are destroyed), but anything created *inside* the sandbox goes with it.
+- **Delete** — offered on anything not already deleting. It asks for confirmation, because deleting removes the sandbox's filesystem and every image and package inside it — there is no undo. Files in your host working tree are unaffected (only the sandbox's own contents are destroyed), but anything created _inside_ the sandbox goes with it.
 
 Acting on a sandbox that changed state under you (e.g. it stopped between the table render and your click) produces a conflict message rather than a mystery: refresh happens on the next poll tick, and the message says what state the daemon saw.
 

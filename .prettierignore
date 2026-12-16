@@ -1,0 +1,5 @@
+# docs/plan.md holds the fixed contracts the work packages build against; a
+# prettier pass would reflow its TypeScript block and realign its tables. Do not
+# reformat it incidentally. If it ever needs prettier treatment, do it in a
+# dedicated, reviewed commit.
+docs/plan.md

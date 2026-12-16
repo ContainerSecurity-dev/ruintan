@@ -8,7 +8,7 @@ The SDK works against the local daemon and the hosted Docker Sandboxes API with 
 
 ## Decision
 
-Cloud-readiness is a property of what the interface *omits*, and v1 omits almost everything backend-specific:
+Cloud-readiness is a property of what the interface _omits_, and v1 omits almost everything backend-specific:
 
 - The six methods (`Name`, `List`, `Get`, `Create`, `Start`, `Stop`, `Delete`) are operations every backend must support. `Create` with `CreateSpec{displayName}` asks for nothing a backend could refuse to provide; kits, templates, resources and TTLs are out until the UI has a use for them.
 - Domain fields (`displayName`, `status`, `imageRef`, `kits`, `labels`, `createdAt`, `provider`) exist in both backends' sandbox representations. The `provider` string lets the UI badge origin the moment more than one backend is configured.

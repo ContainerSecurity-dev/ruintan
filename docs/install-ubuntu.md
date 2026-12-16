@@ -13,14 +13,14 @@ You do **not** need Docker Desktop or Docker Engine to use `sbx`; the sandbox da
 Install Docker Engine and `sbx` together:
 
 ```console
-$ curl -fsSL https://get.docker.com | sudo SBX=1 sh
+curl -fsSL https://get.docker.com | sudo SBX=1 sh
 ```
 
 Or install only the `sbx` package (`docker-sbx` from Docker's apt repository):
 
 ```console
-$ curl -fsSL https://get.docker.com | sudo REPO_ONLY=1 sh
-$ sudo apt install docker-sbx
+curl -fsSL https://get.docker.com | sudo REPO_ONLY=1 sh
+sudo apt install docker-sbx
 ```
 
 Check what you got:
@@ -35,7 +35,7 @@ sbx version v0.56.0 ...
 Sandboxes don't run until you're signed in:
 
 ```console
-$ sbx login
+sbx login
 ```
 
 The command opens a browser for Docker OAuth. See the [FAQ](https://docs.docker.com/ai/sandboxes/faq/) for why sign-in is required.
@@ -45,7 +45,7 @@ The command opens a browser for Docker OAuth. See the [FAQ](https://docs.docker.
 The daemon starts on demand, but local sandboxes additionally need KVM hardware virtualization. Verify it:
 
 ```console
-$ lsmod | grep kvm
+lsmod | grep kvm
 ```
 
 A working setup shows `kvm_intel`, `kvm_amd`, or `kvm_arm64` in the output. If nothing prints, enable virtualization in your BIOS/UEFI settings (Docker can't fix that from here).
@@ -53,14 +53,14 @@ A working setup shows `kvm_intel`, `kvm_amd`, or `kvm_arm64` in the output. If n
 Put your user in the `kvm` group, then sign out and back in (or run `newgrp kvm`):
 
 ```console
-$ sudo usermod -aG kvm $USER
+sudo usermod -aG kvm $USER
 ```
 
 Finally, run the built-in doctor and confirm the daemon is up:
 
 ```console
-$ sbx diagnose
-$ sbx daemon status
+sbx diagnose
+sbx daemon status
 ```
 
 `sbx diagnose` checks the common failures for you — missing CLI binary, daemon reachability, version mismatches, broken authentication. It prints a summary and suggested fixes, so read it top to bottom before filing a bug anywhere.
@@ -72,7 +72,7 @@ Download the release for your architecture from [GitHub Releases](https://github
 ### Option A: deb (recommended)
 
 ```console
-$ sudo apt install ./ruintan_<version>_amd64.deb
+sudo apt install ./ruintan_<version>_amd64.deb
 ```
 
 Installing with `apt` (rather than `dpkg -i`) resolves `libgtk-3-0` and `libwebkit2gtk-4.1-0` from your Ubuntu repositories automatically. Launch with `ruintan` or from your desktop's application menu.
@@ -80,14 +80,14 @@ Installing with `apt` (rather than `dpkg -i`) resolves `libgtk-3-0` and `libwebk
 ### Option B: AppImage
 
 ```console
-$ chmod +x ruintan_<version>_amd64.AppImage
-$ ./ruintan_<version>_amd64.AppImage
+chmod +x ruintan_<version>_amd64.AppImage
+./ruintan_<version>_amd64.AppImage
 ```
 
 An AppImage needs FUSE to run. On a fresh Ubuntu this is usually the missing piece — install it with:
 
 ```console
-$ sudo apt install libfuse2t64    # Ubuntu 24.04
+sudo apt install libfuse2t64    # Ubuntu 24.04
 ```
 
 On Ubuntu 22.04 the package is `libfuse2`. Alternatively skip FUSE entirely with `./ruintan_*.AppImage --appimage-extract-and-run`.
@@ -97,7 +97,7 @@ On Ubuntu 22.04 the package is `libfuse2`. Alternatively skip FUSE entirely with
 When the snap is published:
 
 ```console
-$ sudo snap install ruintan
+sudo snap install ruintan
 ```
 
 Until then you can sideload a `.snap` artifact from the releases page. Note the confinement caveat in the troubleshooting section below — a snap that can't reach the daemon socket shows the same symptom as the daemon being down.
@@ -111,25 +111,25 @@ RuinTan shows a banner at the top when it cannot talk to the sandbox daemon. The
 Symptom: banner says the local daemon is not running; `sbx ls` in a terminal fails the same way.
 
 ```console
-$ sbx daemon status
-$ sbx daemon start
-$ sbx daemon logs
+sbx daemon status
+sbx daemon start
+sbx daemon logs
 ```
 
 `sbx daemon logs --follow` keeps printing while you reproduce a problem. If commands hang or keep failing, restart the daemon — restarting it does not delete sandbox data:
 
 ```console
-$ sbx daemon restart
+sbx daemon restart
 ```
 
-If that doesn't help, `sbx diagnose` again; it's the first thing any bug report will ask for.
+If that doesn't help, run `sbx diagnose` again; it's the first thing any bug report will ask for.
 
 ### Not signed in
 
 Symptom: banner asks you to sign in; `sbx ls` prints a not-authenticated error.
 
 ```console
-$ sbx login
+sbx login
 ```
 
 Re-login takes effect on the next list refresh — RuinTan polls every few seconds (see [ADR-005](adr/adr_005_polling_vs_events.md)), so no restart needed.
@@ -141,7 +141,7 @@ Symptom: the window never opens, and launching from a terminal prints something 
 The deb installs this for you; AppImage and snap users may need it explicitly:
 
 ```console
-$ sudo apt install libgtk-3-0 libwebkit2gtk-4.1-0
+sudo apt install libgtk-3-0 libwebkit2gtk-4.1-0
 ```
 
 ### Sandboxes fail to create while the app is fine

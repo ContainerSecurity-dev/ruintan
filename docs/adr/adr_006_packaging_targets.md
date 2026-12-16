@@ -16,7 +16,7 @@ Ship three targets, in this order of investment:
 
 The deb and AppImage build from the same Wails binary (`-tags webkit2_41`); packaging mechanics, CI wiring and release assets are WP3 territory (ADR-010).
 
-RuinTan's process confinement is orthogonal to sandbox isolation: the microVMs are managed by `sandboxd` on the host, not by the UI process. A confined RuinTan only loses the ability to *talk to* the daemon, which is exactly what the snap analysis is about.
+RuinTan's process confinement is orthogonal to sandbox isolation: the microVMs are managed by `sandboxd` on the host, not by the UI process. A confined RuinTan only loses the ability to _talk to_ the daemon, which is exactly what the snap analysis is about.
 
 ## Consequences
 
