@@ -93,8 +93,7 @@ Link check: a throwaway node script (run in the container, deleted before commit
 
 ## What is left
 
-- Push the branch and open the PR against `main`.
-- Hand off to WP1, in the PR description, the two envelope observations from adr_004 (swallowed `Details.Reason` sentinels; no `failure` field on the domain `Sandbox`) plus the mapping ADRs (003/004) so the local provider reconciles with them instead of inventing its own mapping.
+- ~~Push the branch and open the PR~~ — done: <https://github.com/ContainerSecurity-dev/ruintan/pull/1>. Hand-off notes for WP1 (the two envelope observations from adr_004, and the request to reconcile with the 003/004 mappings) are in the PR description.
 - Screenshot placeholders: `docs/user-guide.md` describes UI states in words only — once WP2's UI lands, screenshots would make it much better. Deliberately not faked now.
 - The snap section of the install guide says "when the snap is published" — accurate today; revisit if WP3 ships a snap in this release.
 
