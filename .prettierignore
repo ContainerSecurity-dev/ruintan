@@ -1,0 +1,14 @@
+# docs/plan.md holds the fixed contracts the work packages build against; a
+# prettier pass would reflow its TypeScript block and realign its tables. Do not
+# reformat it incidentally. If it ever needs prettier treatment, do it in a
+# dedicated, reviewed commit.
+docs/plan.md
+
+# frontend/ formats itself with its own .prettierrc.json and .prettierignore
+# (npm run format / format:check run with frontend/ as the working directory).
+# The root check covers documentation only, so keep the installed and generated
+# frontend trees out of it.
+frontend/node_modules/
+frontend/dist/
+frontend/coverage/
+frontend/wailsjs/
