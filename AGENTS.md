@@ -9,7 +9,7 @@ Desktop UI for Docker Sandboxes. Wails v2: Go backend in `backend/`, React + Typ
 - `backend/provider`: the `Provider` interface. Services depend on it, never on a concrete implementation.
 - `backend/provider/local`: implementation backed by the Docker Sandboxes local daemon via `github.com/docker/sandbox-sdk/go`.
 - Cloud is a future `backend/provider/cloud` implementing the same interface. Do not leak local-only concepts into `Provider` (see ADR-007).
-- Errors cross the Wails boundary as `{ code, message }`, never raw SDK errors. The five codes, the SDK mapping and the UI behavior per code are fixed in ADR-004.
+- Errors cross the Wails boundary as a JSON string carrying `{ code, message }` — the wire format is ADR-002's (the runtime wraps the value in `Error.message`; the frontend adapter parses it back out). Never raw SDK errors. The five codes, the SDK mapping and the UI behavior per code are fixed in ADR-004.
 - Statuses are the nine domain values; SDK statuses map per ADR-003 (unrecognized values become `unknown`, never an error).
 - The frontend polls `ListSandboxes` while visible; the rules are in ADR-005.
 
@@ -22,7 +22,7 @@ Desktop UI for Docker Sandboxes. Wails v2: Go backend in `backend/`, React + Typ
 - Builds and tests run in the dev container (`make ...`). Do not assume Go, Node or Wails on the host.
 - Go tests use fakes of `Provider`. No test may need a real daemon unless tagged `integration`.
 - Frontend tests use Vitest and Testing Library against a mocked Wails bridge.
-- Markdown files are validated with `markdownlint-cli2` and `prettier --check` in a Node container (see `CONTRIBUTING.md`). Do not hand-justify violations.
+- Markdown files are validated with `markdownlint-cli2` and `prettier --check` in a Node container (see `CONTRIBUTING.md`). Do not hand-justify violations. The root configs cover documentation only; `frontend/` formats itself with its own `.prettierrc.json` via `npm run format`, and the generated/installed frontend trees are excluded from the root checks.
 
 ## Docs
 

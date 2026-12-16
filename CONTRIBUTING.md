@@ -10,7 +10,7 @@ You need only Docker on the host. Go, Node and Wails run inside the dev containe
 make image      # build the dev image (Go 1.27, Node, Wails v2, GTK/WebKit)
 make test       # go test + frontend tests
 make build      # build the Linux binary into build/bin
-make package    # .deb, AppImage, snap into dist/
+make package    # .deb and AppImage into dist/ (snap source root; the snap is built in CI)
 ```
 
 Never assume Go, Node or Wails on the host, and never run a host `npm install` in `frontend/`.
@@ -45,7 +45,7 @@ docker run --rm -v "$PWD":/work -w /work node:24 \
   npx -y prettier --check "**/*.md"
 ```
 
-Both must pass. Fix violations in the content; do not add lint ignores.
+Both must pass. Fix violations in the content; rule changes belong in the root config files, never in inline ignores. The checks cover documentation only — `frontend/` formats itself with `npm run format:check`, run inside `frontend/`.
 
 ## Reporting problems in the app
 

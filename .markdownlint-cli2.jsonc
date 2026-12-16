@@ -1,8 +1,15 @@
 {
   // Docs are prose and tables; a hard 80-column wrap churns every edit for no
   // gain and is impossible inside tables. All other rules stay at defaults.
+  // Journals paste real terminal and Makefile/Go output, where hard tabs are
+  // the authentic bytes — converting them to spaces would falsify the paste —
+  // so MD010 keeps policing prose but not fenced code.
+  // frontend/ formats itself (its own .prettierrc.json/.prettierignore); the
+  // generated and installed trees under frontend/ are not docs and are ignored.
   "config": {
     "default": true,
-    "MD013": false
-  }
+    "MD013": false,
+    "MD010": { "code_blocks": false }
+  },
+  "ignores": ["**/node_modules/**", "frontend/dist/**", "frontend/wailsjs/**"]
 }
