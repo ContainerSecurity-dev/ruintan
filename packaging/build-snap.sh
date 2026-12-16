@@ -26,7 +26,7 @@ install -m 0644 "$SCRIPT_DIR/assets/ruintan.svg" "$ROOT/usr/share/icons/hicolor/
 rsvg-convert -w 256 -h 256 "$SCRIPT_DIR/assets/ruintan.svg" -o "$ROOT/usr/share/icons/hicolor/256x256/apps/ruintan.png"
 
 # snapd does no host icon-theme lookup, so the snap's desktop file needs the
-# in-snap path; deb and AppImage keep the bare XDG name. (See ADR-001.)
+# in-snap path; deb and AppImage keep the bare XDG name. (See ADR-003.)
 sed -i 's|^Icon=ruintan$|Icon=/usr/share/icons/hicolor/scalable/apps/ruintan.svg|' \
   "$ROOT/usr/share/applications/ruintan.desktop"
 
