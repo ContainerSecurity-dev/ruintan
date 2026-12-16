@@ -16,7 +16,7 @@ Cloud-readiness is a property of what the interface _omits_, and v1 omits almost
 - `context.Context` is first-class on every method, so cloud latency and retries don't need a signature change.
 - `ListFilter` mirrors the wire filter (status; later display name/kit), so both backends can push filtering down instead of the service layer filtering in memory.
 
-Local-only knowledge stays behind `provider/local`: socket path resolution and its fallbacks, daemon-specific error text, and the handling of the SDK's `Partial` list snapshots (list responses omit environment/labels/ports until refreshed — the provider refreshes what the domain actually needs, the interface never learns about it).
+Local-only knowledge stays behind `provider/local`: socket path resolution and its fallbacks, daemon-specific error text, and the handling of the SDK's `Partial` list snapshots (list summaries omit environment/labels/ports until refreshed — `List` leaves them unrefreshed on purpose, `Get` returns full state, and the interface never learns about it).
 
 Extension rule: new capabilities become **optional interfaces** (e.g. `interface { RenewTimeout(ctx, id, ttl) error }`) probed by the service layer with `errors.Is(err, domain.ErrInvalidInput)`-style refusals — never new required methods on `Provider`, never local-only flags. A cloud backend lands as `backend/provider/cloud` plus a provider selection; nothing else moves.
 
