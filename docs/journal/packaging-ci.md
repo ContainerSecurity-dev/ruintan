@@ -413,6 +413,61 @@ It was drafted as ADR-003 before I learned WP4 (PR #1) owns adr_003 through adr_
 renumbered with `git mv` and every reference updated. ADR-001's WebKitGTK consequence is the
 one it builds on; it references no ADR-006.
 
+### Day 3 — ci.yml runs on GitHub for real, and finds a bug no local run could
+
+The branch's pushes finally triggered real GitHub runs, and the first one failed — not in the
+suspected places (the 3.5 GB dev-image artifact uploaded fine; Lint, Go and Frontend were all
+green, npm audit included) but in the **Wails build** job:
+
+```text
+run 49842217227 (first-round branch state merged into main):
+  X Wails build in 2m16s   Dev image 3m42s, Go 59s, Lint 49s, Frontend 1m31s
+  Generating bindings: ERROR
+  main.go:17:12: pattern all:frontend/dist: no matching files found
+```
+
+Reproduced locally in one line (`rm -rf frontend/dist && make build` → the same error), which
+also exposed why every earlier local build had passed: my working tree carried a leftover
+`frontend/dist` — originally fabricated by the old GO_PRECHECK guard — so `go:embed` was never
+exercised against a clean tree. The guard I removed in the review round had been silently
+propping up the build.
+
+Root cause, traced in the wails v2.17.3 module source (`pkg/commands/build/build.go`): the CLI
+creates missing embed directories before generating bindings — but `CreateEmbedDirectories`
+calls `staticanalysis.GetEmbedDetails`, which runs `packages.Load` **without build tags**. With
+`main.go` behind `//go:build wails` (and tagless `main_stub.go` carrying the package), wails
+never sees the `//go:embed all:frontend/dist` directive, creates nothing, and then bindings
+generation — which *does* apply `[wails,webkit2_41]` — fails on the missing pattern.
+
+Fix, in the Makefile's build target: seed `frontend/dist/gitkeep` (the exact name wails itself
+uses) when the directory is missing, then run wails build; the vite build wipes and replaces the
+placeholder (`frontend/dist` afterwards contains only the real `index.html` + `assets`).
+Recorded in ADR-010. Verified locally on a clean tree:
+
+```text
+$ rm -rf frontend/dist && make build && make vet-wails
+Built '/src/build/bin/ruintan' in 13.836s.
+verify-exit=0
+```
+
+The fix run, watched to completion on GitHub — **all five jobs green**:
+
+```text
+run 49846913462 (commit 4aa46cc) · https://github.com/ContainerSecurity-dev/ruintan/actions/runs/49846913462
+  ✓ Dev image    5m11s   (image built, exported, re-imported from the artifact by 4 jobs)
+  ✓ Lint         1m17s   (shellcheck + yamllint + actionlint)
+  ✓ Go           1m10s   (vet, tests, go mod verify, govulncheck v1.11.0)
+  ✓ Frontend     1m8s    (npm ci, eslint, 48 vitest tests, prettier, npm audit)
+  ✓ Wails build  2m0s    (make build on a clean checkout, vet-wails, binary upload)
+  artifacts: dev-image, app-binary
+```
+
+Note what that run proves beyond the fix: this was **native amd64** — the dev image, the cgo
+Wails build against WebKitGTK 4.1, govulncheck v1.11.0 and the whole frontend battery all ran
+on a real amd64 runner, not the Mac's emulation. The two earlier runs (49842217227 on the
+first-round branch, 49845722298 on the review-round push) were cancelled/failed and superseded
+by the concurrency group.
+
 ## Surprises and problems
 
 1. **The SHA mixup that almost shipped.** I batched four `gh api repos/actions/*/releases/latest`
@@ -459,9 +514,10 @@ one it builds on; it references no ADR-006.
 
 Honest inventory of what this branch does *not* prove:
 
-1. **The workflows have never run on GitHub.** actionlint validates syntax, schema and
-   expression types, but the first real execution of ci.yml/release.yml happens on this PR's
-   CI run — expect the first push to main to be the actual shakedown.
+1. **ci.yml is now proven on GitHub (green, Day 3) — release.yml is not.** release.yml only
+   triggers on a `v*` tag, so its first real execution is the first release; its snap job is
+   `continue-on-error` by design. The dev-image artifact flow (3.5 GB image, zstd, upload,
+   re-import in four jobs) is exercised by every CI run and held up.
 2. **The snap's window class is expected, not measured.** snapd launches the binary through
    snap-exec, which should preserve the binary's basename (`ruintan`) — hence
    `StartupWMClass=Ruintan` in the snap's desktop file — but there is no snapd in the dev
@@ -470,8 +526,11 @@ Honest inventory of what this branch does *not* prove:
    (packaging/snap/README.md).
 3. **appimagetool's AppImage runtime download is unpinned upstream** (a `continuous` release,
    fetched at build time with no checksum) — accepted supply-chain gap, see surprises.
-4. **amd64 was verified emulated, not native.** Docker Desktop's binfmt could not exec the
-   AppImage runtime at all; CI's native amd64 runners will exercise more than this Mac could.
+4. **amd64 packaging remains unproven — but amd64 itself no longer is.** CI now builds the
+   dev image, the cgo Wails binary and the whole quality battery on native amd64 (Day 3);
+   what this Mac could still not exercise is the *packaging* path on amd64 — linuxdeploy and
+   appimagetool runtimes never exec under binfmt emulation. The first tagged release covers
+   that.
 5. **Renaming the AppImage file breaks dock matching.** The type-2 runtime preserves argv[0],
    so the window class is the file name (ADR-010 has the measurements). The durable fix is
    WP1 setting `options.Linux.ProgramName`, which pins the class for every launch mode —
