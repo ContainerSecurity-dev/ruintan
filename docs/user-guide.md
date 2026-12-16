@@ -9,7 +9,7 @@ Not installed yet? Start with the [Ubuntu install guide](install-ubuntu.md).
 While RuinTan connects you see a "Connecting to Docker Sandboxes…" state. From there the app goes to exactly one of two places:
 
 - **The sandbox table**, with a "Docker Sandboxes — local" line in the header.
-- **The daemon-unavailable state**: the daemon isn't reachable, you aren't signed in, or `sbx` isn't installed. The heading reads "Docker Sandboxes daemon not available", the message states the problem in one sentence (for example: that you need to sign in with `sbx login`, or that the local daemon is not running), and a **Retry** button re-checks once you've fixed it in a terminal — the [troubleshooting section of the install guide](install-ubuntu.md#troubleshooting) has the fixes.
+- **The daemon-unavailable state**: the daemon isn't reachable, you aren't signed in, or `sbx` isn't installed. The heading reads "Docker Sandboxes daemon not available", the message is one sentence naming the fix (for example: "sign in with `sbx login`, then try again", or "the local Docker Sandboxes daemon is not running; start it with `sbx daemon start`"), and a **Retry** button re-checks once you've fixed it in a terminal — the [troubleshooting section of the install guide](install-ubuntu.md#troubleshooting) has the full steps.
 
 The daemon-unavailable state does not poll in the background; press Retry (or reopen the app) after fixing the cause.
 
@@ -51,7 +51,7 @@ With no sandboxes the table says so: "No sandboxes yet. Create one to get starte
 
 That is deliberate. v1 creates a default sandbox (the daemon's default workload) without workspace mounts, kits, resources, or network rules — those knobs all exist in the `sbx` CLI, and RuinTan won't pretend to expose them until it can expose them honestly. See the [feature map](feature-map.md) for where creation options are heading.
 
-Creating can take a while: the call waits until the daemon has finished creating the sandbox, and the dialog stays pending until then. Once it closes, the new sandbox is in the table and settles into `running` on its own. A name that's already taken, or otherwise rejected, shows the error in the dialog, under the name field.
+Creating can take a while: the call waits until the daemon has finished creating the sandbox, and the dialog stays pending until then. Once it closes, the new sandbox is in the table and settles into `running` on its own. A name that's already taken, or otherwise rejected, shows the daemon's own reason in the dialog, under the name field.
 
 ## Starting, stopping, deleting
 
@@ -65,7 +65,7 @@ Acting on a sandbox that changed state under you (e.g. it stopped between the ta
 
 ## Errors
 
-Every failure comes back as a short message with one of five shapes: the environment isn't usable (the daemon-unavailable state, with the problem in its message), the sandbox is gone (list refreshes), your input was wrong (an error under the form field), the sandbox's state doesn't allow it (a dismissible banner above the table), or something unexpected happened (also a banner). List errors additionally get a Retry button on their banner; the table underneath keeps its last successful content while they're up. The intent is that every message is one plain sentence that either names the fix (sign in with `sbx login`) or states the problem; the [troubleshooting section of the install guide](install-ubuntu.md#troubleshooting) maps each problem to its fix. When a problem needs the daemon log, the log is `sbx daemon logs`.
+Every failure comes back as a short message with one of five shapes: the environment isn't usable (the daemon-unavailable state, with the fix in its message), the sandbox is gone (list refreshes), your input was wrong (an error under the form field), the sandbox's state doesn't allow it (a dismissible banner above the table), or something unexpected happened (also a banner). List errors additionally get a Retry button on their banner; the table underneath keeps its last successful content while they're up. The intent is that every message is one plain sentence: the fixed ones name the fix ("sign in with `sbx login`, then try again"; "start it with `sbx daemon start`"), and where the daemon's own answer is the useful part — a rejected name, a state it doesn't allow — the message is the daemon's. The [troubleshooting section of the install guide](install-ubuntu.md#troubleshooting) maps each problem to its fix. When a problem needs the daemon log, the log is `sbx daemon logs`.
 
 ## What v1 deliberately doesn't do
 

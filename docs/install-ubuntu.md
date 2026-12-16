@@ -112,7 +112,7 @@ When RuinTan cannot talk to the sandbox daemon, it shows a full-screen state who
 
 ### Daemon not running
 
-Symptom: the message says the local daemon is not running; `sbx ls` in a terminal fails the same way.
+Symptom: the message says the daemon is not running and tells you to start it with `sbx daemon start`; `sbx ls` in a terminal fails the same way.
 
 ```console
 sbx daemon status

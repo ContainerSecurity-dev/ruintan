@@ -12,7 +12,7 @@ One window that supervises the sandboxes on your machine:
 
 - sandbox table (name, status, image, kits, created) with status badges, refreshed every 3 seconds
 - create (display name), start, stop, delete with confirmation
-- status filter, daemon-unavailable state with a Retry button and a one-sentence reason, system theme
+- status filter, daemon-unavailable state with a Retry button and a one-sentence fix, system theme
 
 It is deliberately not a wrapper for the whole `sbx` CLI yet — see the [feature map](docs/feature-map.md) for what comes next (terminal, agent launcher, files, network policy, secrets, kits, cloud).
 
