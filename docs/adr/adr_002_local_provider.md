@@ -17,18 +17,23 @@ WP1 implements `backend/provider.Provider` against the local Docker Sandboxes da
 ### Status and error mapping
 
 - Statuses map 1:1 except SDK `unspecified` → domain `unknown`, in both directions; any unrecognized value lands on `unknown` (SDK→domain) or is forwarded verbatim (domain→SDK) after the `unknown` → `unspecified` fixup, because the service validates filters before the provider sees them.
-- SDK errors map to the five domain codes:
+- SDK errors map to the five domain codes of the ADR-004 envelope:
 
 | SDK error | Domain code |
 | --------- | ----------- |
 | `ErrNotFound` | `not_found` |
 | `ErrConflict`, `ErrAlreadyExists`, `ErrFailedPrecondition`, `ErrGone`, `ErrResourceExhausted` | `conflict` |
-| `ErrInvalidArgument`, `ErrOutOfRange` | `invalid_input` |
+| `ErrInvalidArgument`, `ErrOutOfRange`, `ErrRequestTooLarge`, `ErrUnsupportedMediaType` | `invalid_input` |
+| `ErrUnauthenticated`, `ErrPermissionDenied` | `daemon_unavailable` |
+| `ErrUnsupported`, `ErrUnimplemented` | `daemon_unavailable` |
 | `ErrUnavailable`, `ErrDeadlineExceeded` | `daemon_unavailable` |
 | dial failures (`fs.ErrNotExist`, `ECONNREFUSED`, the SDK's "the local daemon is not running" / "could not connect to the local daemon" strings), the construction sentinel, `context.DeadlineExceeded` | `daemon_unavailable` |
 | anything else, including `context.Canceled` | `internal` |
 
-- The message is the API's `Message` when set, else the full SDK error text (which carries the request id).
+- Messages are fixed human sentences (ADR-004: no paths, no request ids, no SDK detail). The API's `Message` survives only for the actionable classes — `not_found`, the conflict class, `invalid_input` — with a per-class fallback sentence when the API sends none. Every other class carries one fixed message:
+  - `daemon_unavailable`: "the local Docker Sandboxes daemon is not running; start it with `sbx daemon start`" (connect failures, the construction sentinel), "sign in with `sbx login`, then try again" (`unauthenticated`, `permission_denied`), "this `sbx` version does not support the operation; update Docker Sandboxes and try again" (`unsupported`, `unimplemented`), "the local Docker Sandboxes daemon is not available; try again shortly" (`unavailable`), "the local daemon did not respond in time" (`deadline_exceeded`)
+  - `internal`: "an internal error occurred"
+- The reason sentinels (`ErrNameInUse`, `ErrSandboxNotRunning`) arrive on conflict-class codes and stay `conflict`; the mapping is code-driven, so a reason the API invents tomorrow cannot change a message's class.
 - Kits map to strings by `Name`, falling back to `Ref`. Nil kits/labels become empty slices/maps so the bridge never carries JSON `null`.
 
 ### Semantics kept from the SDK
