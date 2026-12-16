@@ -468,6 +468,24 @@ on a real amd64 runner, not the Mac's emulation. The two earlier runs (498422172
 first-round branch, 49845722298 on the review-round push) were cancelled/failed and superseded
 by the concurrency group.
 
+**A mirror race, twice — and a decision not to code around it.** The journal push (220faa9)
+then failed a build no code change could reach: the Dev image job died on 404s for
+`python3.12_3.12.3-1ubuntu0.19` — a package the image does not even list; it rides in as a
+yamllint dependency. security.ubuntu.com was serving metadata that still referenced 0.19
+while the pool 404'd the file: the first attempt raced a fast mirror (271 MB fetched in 23s),
+and the re-run's slow fetch (271 MB in 4min 1s) widened the window and hit the same purge.
+After the rollout window closed the pool served 0.19 again (HTTP 200), so no Dockerfile change
+was made — the race is transient, and a retry loop would blur genuine failures. The decided
+next step, if it ever recurs, is a fresh `apt-get update` between attempts. The re-run after
+the window closed is green:
+
+```text
+run 49848832636 (commit 220faa9) · https://github.com/ContainerSecurity-dev/ruintan/actions/runs/49848832636
+  ✓ Dev image    7m25s   ✓ Go           3m55s
+  ✓ Wails build  1m30s   ✓ Lint         2m34s
+  ✓ Frontend     3m23s   artifacts: dev-image, app-binary
+```
+
 ## Surprises and problems
 
 1. **The SHA mixup that almost shipped.** I batched four `gh api repos/actions/*/releases/latest`
@@ -517,7 +535,9 @@ Honest inventory of what this branch does *not* prove:
 1. **ci.yml is now proven on GitHub (green, Day 3) — release.yml is not.** release.yml only
    triggers on a `v*` tag, so its first real execution is the first release; its snap job is
    `continue-on-error` by design. The dev-image artifact flow (3.5 GB image, zstd, upload,
-   re-import in four jobs) is exercised by every CI run and held up.
+   re-import in four jobs) is exercised by every CI run and held up. The one observed flake is
+   the Ubuntu security-archive mirror race (Day 3) — a re-run is the response, not a
+   Dockerfile retry loop.
 2. **The snap's window class is expected, not measured.** snapd launches the binary through
    snap-exec, which should preserve the binary's basename (`ruintan`) — hence
    `StartupWMClass=Ruintan` in the snap's desktop file — but there is no snapd in the dev
