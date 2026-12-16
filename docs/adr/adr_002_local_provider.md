@@ -19,14 +19,14 @@ WP1 implements `backend/provider.Provider` against the local Docker Sandboxes da
 - Statuses map 1:1 except SDK `unspecified` → domain `unknown`, in both directions; any unrecognized value lands on `unknown` (SDK→domain) or is forwarded verbatim (domain→SDK) after the `unknown` → `unspecified` fixup, because the service validates filters before the provider sees them.
 - SDK errors map to the five domain codes:
 
-| SDK error | Domain code |
-| --------- | ----------- |
-| `ErrNotFound` | `not_found` |
-| `ErrConflict`, `ErrAlreadyExists`, `ErrFailedPrecondition`, `ErrGone`, `ErrResourceExhausted` | `conflict` |
-| `ErrInvalidArgument`, `ErrOutOfRange` | `invalid_input` |
-| `ErrUnavailable`, `ErrDeadlineExceeded` | `daemon_unavailable` |
+| SDK error                                                                                                                                                                                              | Domain code          |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------- |
+| `ErrNotFound`                                                                                                                                                                                          | `not_found`          |
+| `ErrConflict`, `ErrAlreadyExists`, `ErrFailedPrecondition`, `ErrGone`, `ErrResourceExhausted`                                                                                                          | `conflict`           |
+| `ErrInvalidArgument`, `ErrOutOfRange`                                                                                                                                                                  | `invalid_input`      |
+| `ErrUnavailable`, `ErrDeadlineExceeded`                                                                                                                                                                | `daemon_unavailable` |
 | dial failures (`fs.ErrNotExist`, `ECONNREFUSED`, the SDK's "the local daemon is not running" / "could not connect to the local daemon" strings), the construction sentinel, `context.DeadlineExceeded` | `daemon_unavailable` |
-| anything else, including `context.Canceled` | `internal` |
+| anything else, including `context.Canceled`                                                                                                                                                            | `internal`           |
 
 - The message is the API's `Message` when set, else the full SDK error text (which carries the request id).
 - Kits map to strings by `Name`, falling back to `Ref`. Nil kits/labels become empty slices/maps so the bridge never carries JSON `null`.

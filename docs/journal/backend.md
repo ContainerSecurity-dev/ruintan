@@ -61,8 +61,8 @@ Structure settled as:
 
 ### Dead ends and surprises while building
 
-1. **Wrong import path for the SDK.** My first pass imported `github.com/docker/sandbox-sdk/go/sandbox`. But the SDK repo's `go/` directory *is* the package: module path `github.com/docker/sandbox-sdk/go`, package name `sandbox`. `go mod tidy` told me plainly: "module ... does not contain package .../go/sandbox". The import is the module path; the package name comes from the `package sandbox` clause. Fixed everywhere.
-2. **The SDK's `Start`/`Stop` are variadic** — `Start(ctx, opts ...sandbox.CallOption)`. A Go interface method `Start(context.Context) error` is *not* satisfied by a variadic method, so my `sandboxHandle` seam had to mirror the variadic signature exactly for `*sandbox.Sandbox` to satisfy it. `go vet` caught it; the seam now declares `...sandbox.CallOption` and the provider passes none.
+1. **Wrong import path for the SDK.** My first pass imported `github.com/docker/sandbox-sdk/go/sandbox`. But the SDK repo's `go/` directory _is_ the package: module path `github.com/docker/sandbox-sdk/go`, package name `sandbox`. `go mod tidy` told me plainly: "module ... does not contain package .../go/sandbox". The import is the module path; the package name comes from the `package sandbox` clause. Fixed everywhere.
+2. **The SDK's `Start`/`Stop` are variadic** — `Start(ctx, opts ...sandbox.CallOption)`. A Go interface method `Start(context.Context) error` is _not_ satisfied by a variadic method, so my `sandboxHandle` seam had to mirror the variadic signature exactly for `*sandbox.Sandbox` to satisfy it. `go vet` caught it; the seam now declares `...sandbox.CallOption` and the provider passes none.
 3. **A typed-nil trap I dodged by construction**: `mapError` returns `*domain.Error`, so every provider method only calls it inside `if err != nil` branches and returns plain `nil` otherwise — returning `mapError(...)` directly would return a non-nil interface wrapping a nil pointer and Wails would report an error on every success.
 4. **`domain.Sandbox` is not `==`-comparable** (slice and map fields), so table tests compare with `reflect.DeepEqual`.
 5. **The SDK has no git tags**, so the dependency is a pseudo-version pinned to the `main` commit the task told me to read: `v0.0.0-20261215184524-09ac57e81302`.
@@ -73,7 +73,7 @@ Structure settled as:
 
 Untagged (what CI and `make test-backend` will run):
 
-```
+```console
 $ gofmt -l . && echo GOFMT_CLEAN
 GOFMT_CLEAN
 $ go vet ./... && echo VET_OK
@@ -89,7 +89,7 @@ TEST_OK
 
 Portability of the untagged tree (the SDK has platform-specific daemon dial code; `syscall.ECONNREFUSED` needed to compile everywhere):
 
-```
+```console
 $ GOOS=darwin go build ./... && echo DARWIN_BUILD_OK
 DARWIN_BUILD_OK
 $ GOOS=windows go build ./... && echo WINDOWS_BUILD_OK
@@ -98,7 +98,7 @@ WINDOWS_BUILD_OK
 
 Integration-tagged (read-only; skips without a daemon):
 
-```
+```console
 $ go test -tags integration ./backend/provider/local/ -run TestLocalDaemon -v
 === RUN   TestLocalDaemonList
     integration_test.go:34: no local Docker Sandboxes daemon reachable: daemon_unavailable: ...
@@ -111,7 +111,7 @@ PASS
 
 The tagged Wails entrypoint, compiled against real GTK/WebKit headers (golang:1.27 = Debian trixie + `pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev`, throwaway `frontend/dist/index.html` for the `go:embed`, deleted afterwards):
 
-```
+```console
 $ apt-get install -y pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev && echo APT_OK
 APT_OK
 $ go vet -tags "wails,webkit2_41" ./... && echo VET_WAILS_OK
@@ -143,14 +143,14 @@ The fix:
 - Until `startup` fires, calls fall back to `context.Background()`, so unit tests work unchanged.
 - Two new tests pin this. `TestBridgeContractMatchesPlan` reflects over `*App` and asserts the exported method set is exactly the six plan.md methods, with exactly the plan.md parameter types, and that **no** exported method takes `context.Context`. `TestBridgeCallsDeriveFromWailsStartupContext` proves calls work on the fallback before startup and fail with `context.Canceled` once the startup context is canceled.
 
-(A reflect nuance for posterity: `Type.Method(i).Type.In(0)` for a concrete type is the *receiver*, so the contract test asserts `In(0) == *App` before counting parameters — a future reflect surprise fails the test loudly instead of miscounting. Wails itself counts parameters via `Value.MethodByName().Type()`, which excludes the receiver.)
+(A reflect nuance for posterity: `Type.Method(i).Type.In(0)` for a concrete type is the _receiver_, so the contract test asserts `In(0) == *App` before counting parameters — a future reflect surprise fails the test loudly instead of miscounting. Wails itself counts parameters via `Value.MethodByName().Type()`, which excludes the receiver.)
 
 ### Finding 2: the `"code: message"` string did not meet the plan.md `BridgeError` object contract
 
-My original conclusion was "keep the default string; the JS runtime's `new Error(...)` wrap makes `ErrorFormatter` useless for objects". The review's premise was right: the default path — `Err = err.Error()` — sends the `"code: message"` *string*, which violates the fixed `BridgeError` object contract. I re-read the whole chain before fixing:
+My original conclusion was "keep the default string; the JS runtime's `new Error(...)` wrap makes `ErrorFormatter` useless for objects". The review's premise was right: the default path — `Err = err.Error()` — sends the `"code: message"` _string_, which violates the fixed `BridgeError` object contract. I re-read the whole chain before fixing:
 
 - `options.ErrorFormatter func(error) any` exists (v2.17.3), and `internal/frontend/dispatcher/calls.go` does `callbackMessage.Err = d.errfmt(err)` — `Err` is `any`, JSON-serialized. With a formatter returning a struct, the callback message is `{"error":{"code":"conflict","message":"name in use"}}`: the structured object, on the wire.
-- The caveat from my first pass is still true and now documented precisely: the shipped runtime (`runtime_prod_desktop.js`, `desktop/calls.js`, same in the debug runtime) rejects with `message.error instanceof Error ? message.error : new Error(message.error)`, and JSON never yields an `Error` instance — so the *promise rejection value* of the auto-generated bindings is an `Error` whose `message` is the object's `String()` form, `"[object Object]"`. Wails' own `calls.test.js` only tests string errors, which matches strings being the only shape wails ever tested.
+- The caveat from my first pass is still true and now documented precisely: the shipped runtime (`runtime_prod_desktop.js`, `desktop/calls.js`, same in the debug runtime) rejects with `message.error instanceof Error ? message.error : new Error(message.error)`, and JSON never yields an `Error` instance — so the _promise rejection value_ of the auto-generated bindings is an `Error` whose `message` is the object's `String()` form, `"[object Object]"`. Wails' own `calls.test.js` only tests string errors, which matches strings being the only shape wails ever tested.
 
 The fix:
 
@@ -167,7 +167,7 @@ The fix:
 
 ### Review-round verification (real outputs, golang:1.27 container, worktree at /src)
 
-```
+```console
 $ gofmt -l . && echo GOFMT_CLEAN
 GOFMT_CLEAN
 $ go vet ./... && echo VET_OK
@@ -191,7 +191,7 @@ ok  	github.com/ContainerSecurity-dev/ruintan	0.002s
 
 Tagged Wails entrypoint (trixie + `pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev`, throwaway `frontend/dist/index.html` for the embed, removed after):
 
-```
+```console
 $ go vet -tags "wails,webkit2_41" ./... && echo VET_WAILS_OK
 VET_WAILS_OK
 $ go build -tags "wails,webkit2_41" -o /dev/null . && echo BUILD_WAILS_OK
@@ -200,7 +200,7 @@ BUILD_WAILS_OK
 
 Cross-platform compile after the changes:
 
-```
+```console
 $ GOOS=darwin go build ./... && echo DARWIN_BUILD_OK
 DARWIN_BUILD_OK
 $ GOOS=windows go build ./... && echo WINDOWS_BUILD_OK
@@ -209,7 +209,7 @@ WINDOWS_BUILD_OK
 
 ### Round 2 verification (after the JSON-string change; real outputs, golang:1.27)
 
-```
+```console
 $ gofmt -l . && echo GOFMT_CLEAN
 GOFMT_CLEAN
 $ go vet ./... && echo VET_OK
@@ -235,7 +235,7 @@ ok  	github.com/ContainerSecurity-dev/ruintan	0.002s
 
 Tagged Wails entrypoint (trixie + `pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev`, throwaway `frontend/dist/index.html` for the embed, removed after):
 
-```
+```console
 $ go vet -tags "wails,webkit2_41" ./... && echo VET_WAILS_OK
 VET_WAILS_OK
 $ go build -tags "wails,webkit2_41" -o /dev/null . && echo BUILD_WAILS_OK
@@ -244,30 +244,30 @@ BUILD_WAILS_OK
 
 ## Decisions
 
-| Decision | Why | Alternatives |
-| -------- | --- | ------------ |
-| SDK behind unexported `daemonClient`/`sandboxHandle` seams in `provider/local` | Table tests with fakes; SDK churn stays in one package; real `sandbox.SandboxInfo` values still exercise the mapping | Wrap the whole SDK client type (untestable), or SDK-free seam types (doubles the mapping) |
-| `unspecified` ↔ `unknown`, unknown values fall to `unknown` | The domain has no `unspecified`; a status the API invents tomorrow must not leak to the UI | Leaking SDK strings; hard error |
-| Daemon-down = `fs.ErrNotExist`/`ECONNREFUSED` errno **and** the SDK's dialer strings | The SDK has no sentinel for it; the strings can drift (experimental SDK), the errnos catch the two real cases; `syscall.ECONNREFUSED` compiles on all three GOOS (verified) | String matching only; errno only |
-| `List` does not `Refresh` handles | List summaries are partial (labels/ports omitted); one GET per sandbox per 3 s poll is abusive; `Get` returns full state | Refresh in List |
-| `Delete` idempotent (already-gone = success) | The SDK's by-id `Delete` already treats it so; the UI's delete button must not error on a stale row | Extra exists-check first |
-| `ProviderInfo` probes with an empty-filter `List` | The fixed `Provider` interface has no health method; the probe is exactly what the screen renders | Change the contract (out of bounds), or socket-path sniffing (local-only thinking in the service) |
-| Display names: non-blank, ≤ 100 runes | The API documents no limit; the UI needs a bound; runes, not bytes, because names are rendered | 64/128; bytes |
-| Bridge errors cross as a JSON **string** in `Error.message` via `options.App.ErrorFormatter` | The stock runtime wraps the callback error value in `new Error(...)` (`calls.js:181`), so a raw object arrives as `"[object Object]"`; a JSON string survives the wrap and `JSON.parse`s without ambiguity; `errors.As` unwraps; the internal branch sanitizes; never empty, because the runtime's `if (message.error)` gates rejection | The raw object (arrives as `"[object Object]"`); the default `"code: message"` string (violates the BridgeError contract); overriding `window.wails.Callback` (depends on wails internals) |
-| Bridge methods take no `context.Context`; the `OnStartup` context is captured and per-call timeouts derived | Wails registers every parameter as a JS input and rejects count mismatches; nothing injects a ctx; plan.md signatures have none | Frontend passing a ctx per call (not in the contract); a global `context.Background()` (loses the lifecycle tie) |
-| `main.go` behind `//go:build wails`, `!wails` stub, `"build:tags": "wails"` in wails.json | `wails build` (`desktop,production`) and `wails dev` (`dev,devtools`) share no tag, but both merge `build:tags` from wails.json; untagged `go test ./...` then needs neither GTK nor the frontend | Gate on `desktop` (breaks `wails dev`); commit a placeholder `frontend/dist` (WP2's turf, and git-ignored) |
-| `New()` never fails; construction errors become `daemon_unavailable` on first call | A desktop app must open its window and show the daemon-down banner even when the socket path can't be computed | `log.Fatal` on startup |
+| Decision                                                                                                    | Why                                                                                                                                                                                                                                                                                                                                     | Alternatives                                                                                                                                                                               |
+| ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| SDK behind unexported `daemonClient`/`sandboxHandle` seams in `provider/local`                              | Table tests with fakes; SDK churn stays in one package; real `sandbox.SandboxInfo` values still exercise the mapping                                                                                                                                                                                                                    | Wrap the whole SDK client type (untestable), or SDK-free seam types (doubles the mapping)                                                                                                  |
+| `unspecified` ↔ `unknown`, unknown values fall to `unknown`                                                 | The domain has no `unspecified`; a status the API invents tomorrow must not leak to the UI                                                                                                                                                                                                                                              | Leaking SDK strings; hard error                                                                                                                                                            |
+| Daemon-down = `fs.ErrNotExist`/`ECONNREFUSED` errno **and** the SDK's dialer strings                        | The SDK has no sentinel for it; the strings can drift (experimental SDK), the errnos catch the two real cases; `syscall.ECONNREFUSED` compiles on all three GOOS (verified)                                                                                                                                                             | String matching only; errno only                                                                                                                                                           |
+| `List` does not `Refresh` handles                                                                           | List summaries are partial (labels/ports omitted); one GET per sandbox per 3 s poll is abusive; `Get` returns full state                                                                                                                                                                                                                | Refresh in List                                                                                                                                                                            |
+| `Delete` idempotent (already-gone = success)                                                                | The SDK's by-id `Delete` already treats it so; the UI's delete button must not error on a stale row                                                                                                                                                                                                                                     | Extra exists-check first                                                                                                                                                                   |
+| `ProviderInfo` probes with an empty-filter `List`                                                           | The fixed `Provider` interface has no health method; the probe is exactly what the screen renders                                                                                                                                                                                                                                       | Change the contract (out of bounds), or socket-path sniffing (local-only thinking in the service)                                                                                          |
+| Display names: non-blank, ≤ 100 runes                                                                       | The API documents no limit; the UI needs a bound; runes, not bytes, because names are rendered                                                                                                                                                                                                                                          | 64/128; bytes                                                                                                                                                                              |
+| Bridge errors cross as a JSON **string** in `Error.message` via `options.App.ErrorFormatter`                | The stock runtime wraps the callback error value in `new Error(...)` (`calls.js:181`), so a raw object arrives as `"[object Object]"`; a JSON string survives the wrap and `JSON.parse`s without ambiguity; `errors.As` unwraps; the internal branch sanitizes; never empty, because the runtime's `if (message.error)` gates rejection | The raw object (arrives as `"[object Object]"`); the default `"code: message"` string (violates the BridgeError contract); overriding `window.wails.Callback` (depends on wails internals) |
+| Bridge methods take no `context.Context`; the `OnStartup` context is captured and per-call timeouts derived | Wails registers every parameter as a JS input and rejects count mismatches; nothing injects a ctx; plan.md signatures have none                                                                                                                                                                                                         | Frontend passing a ctx per call (not in the contract); a global `context.Background()` (loses the lifecycle tie)                                                                           |
+| `main.go` behind `//go:build wails`, `!wails` stub, `"build:tags": "wails"` in wails.json                   | `wails build` (`desktop,production`) and `wails dev` (`dev,devtools`) share no tag, but both merge `build:tags` from wails.json; untagged `go test ./...` then needs neither GTK nor the frontend                                                                                                                                       | Gate on `desktop` (breaks `wails dev`); commit a placeholder `frontend/dist` (WP2's turf, and git-ignored)                                                                                 |
+| `New()` never fails; construction errors become `daemon_unavailable` on first call                          | A desktop app must open its window and show the daemon-down banner even when the socket path can't be computed                                                                                                                                                                                                                          | `log.Fatal` on startup                                                                                                                                                                     |
 
 ## Surprises and problems
 
 - The SDK's daemon-not-running signal being an unexported `fmt.Errorf` string rather than a sentinel — worked around with the dual errno/string detection and confirmed against the real dial error in the container (the integration skip message shows the full real chain).
-- Wails v2.17 has an `ErrorFormatter` option that *almost* solves structured errors, but the JS runtime's `new Error(...)` wrapping hides the object at the promise layer — revisited in the review round below (Finding 2): the object is on the wire, and WP2 has a recipe for reading it.
+- Wails v2.17 has an `ErrorFormatter` option that _almost_ solves structured errors, but the JS runtime's `new Error(...)` wrapping hides the object at the promise layer — revisited in the review round below (Finding 2): the object is on the wire, and WP2 has a recipe for reading it.
 - The wails CLI passes `desktop`/`dev` output-type tags but nothing common; `build:tags` in wails.json was the only self-contained hook I own end to end.
 - `go vet` on the fakes initially failed on the variadic `Start`/`Stop` mismatch — Go interface satisfaction is exact, including variadicity.
 
 ## What is left
 
-- PR: https://github.com/ContainerSecurity-dev/ruintan/pull/2
+- PR: <https://github.com/ContainerSecurity-dev/ruintan/pull/2>
 - For WP2: a rejected promise carries an `Error` whose `.message` is exactly the JSON string `{"code":"…","message":"…"}` — the bridge adapter does `JSON.parse(error.message)` to get plan.md's `BridgeError` (3-line wire example in ADR-002; no `window.wails.Callback` override). Poll `ListSandboxes` every 3 s; `ProviderInfo().message` is empty when available.
 - For WP3: the dev image picks the webkit tag per distro (`webkit2_41` on trixie/24.04+), and CI should run the untagged suite plus the tagged build in the GTK image.
 - Not done here (deliberately): no `Get`-binding on the bridge (plan.md has none), no logging layer, no events; the `integration` tests are read-only and skip without a daemon, so a full lifecycle round-trip against a real daemon remains a manual/CI-later exercise.

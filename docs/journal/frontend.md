@@ -21,7 +21,7 @@ before writing anything. The bridge contract is fixed in the plan: `SandboxStatu
 `Sandbox`, `CreateSpec`, `BridgeError` (5 codes) and the six `Bridge` methods (`ProviderInfo`,
 `ListSandboxes(status)`, `CreateSandbox`, `StartSandbox`, `StopSandbox`, `DeleteSandbox`). I mirror
 them verbatim in `frontend/src/bridge/types.ts` and treat them as untouchable. One thing the plan
-does not pin down: *how* a rejected Wails promise carries the `BridgeError` — Wails v2 rejects with
+does not pin down: _how_ a rejected Wails promise carries the `BridgeError` — Wails v2 rejects with
 the Go error's string. So the adapter normalizes every rejection through `toBridgeError`
 (object / JSON string / `"code: message"` / plain Error → `internal`), which keeps the UI
 decoupled from WP1's exact serialization choice.
@@ -31,7 +31,7 @@ decoupled from WP1's exact serialization choice.
 The work package told me to check the npm version inside `node:24` and upgrade in-container if it
 predates 11.10.0 (the first version that honours `min-release-age`). Checked first thing:
 
-```
+```console
 $ docker run --rm node:24 sh -c "node -v && npm -v"
 v24.24.0
 11.21.3
@@ -111,19 +111,19 @@ matters). No UI component library anywhere.
 First verification round: `tsc` passed; eslint failed with the new react-hooks v7
 `set-state-in-effect` rule — my mount effect called `void checkProvider()`, a `useCallback` whose
 setStates live after an `await`, but the rule can't see asynchrony through an external function
-call. Restructuring into `useProviderStatus` (async load defined *inside* the effect, the blessed
+call. Restructuring into `useProviderStatus` (async load defined _inside_ the effect, the blessed
 pattern `useSandboxes` already used, plus a `recheck()` callback reserved for the Retry button)
 fixed it without a suppression. Two `react-refresh/only-export-components` warnings on
 `bridge/index.tsx` (a provider file inherently exports a component + hook) got a scoped
 config override — that's a legitimate file-shape decision, not a code smell.
 
-Also a design fix the tests forced: when the daemon dies *mid-poll*, the daemon screen was showing
+Also a design fix the tests forced: when the daemon dies _mid-poll_, the daemon screen was showing
 the stale, empty provider message from mount. `providerMessage` now prefers the fresh
 `daemon_unavailable` list error over the cached provider one.
 
 ### Verification (all inside `node:24`, worktree mounted at `/src`)
 
-```
+```console
 $ npm run format:check && npm run lint && npm run typecheck
 All matched files use Prettier code style!
 (eslint: clean, no output)
@@ -147,27 +147,27 @@ $ npm ci --no-fund --no-audit && npm test
 
 ## Decisions
 
-| Decision                                                                 | Why                                                                                                                        | Alternatives                                                              |
-| ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| npm from the `node:24` image as-is (11.21.3)                              | Already ≥ 11.10.0, so the dependency cooldown is enforced by the shipped npm                                                 | Upgrading npm in every ephemeral container run — noise for nothing         |
-| `window.go.main.App` presence selects wails vs mock bridge                | Plan requires: real adapter in Wails, mock in plain `vite dev`                                                              | Env flag / query param — more knobs, no benefit                            |
-| `toBridgeError` accepts object / JSON-string / `"code: message"` / Error  | Wails v2 rejects with the Go error's string; WP1 owns the exact `domain.Error` serialization, so the adapter handles all plausible shapes defensively | Assume one shape and break when WP1 lands                                 |
-| Mock rejects with frozen `{ code, message }` objects                      | Matches the `BridgeError` contract exactly; plain objects keep `rejects.toMatchObject` assertions trivial                     | A `BridgeError` class — nicer stacks but a name clash with the contract type |
-| Fixed mock delays (220 ms API, ~1.2–1.6 s transitions), no jitter        | "Realistic" but deterministic — fake-timer tests assert exact boundaries (219 ms → pending, +1 ms → resolved)                 | Random jitter — flaky tests                                                |
-| Delete removes the sandbox within the API latency (no `deleting` period) | Keeps "row disappears after confirm" testable without long sleeps; `deleting` is still covered by seeded rows                  | Blocking ~1 s then waiting a poll cycle — slow, racy tests                  |
-| UI lifecycle policy: start ⟵ `stopped`/`failed`; stop ⟵ `running`/`degraded`; delete ⟵ `stopped`/`failed`/`unknown` | Transitional states get no actions; deleting a *running* sandbox would race the daemon, so the UI teaches stop-then-delete; the mock enforces the same rules | Allow delete while running — guarantees `conflict` on every accidental click |
-| Status filter passed straight to `ListSandboxes`                          | Exercises the contract's `status: SandboxStatus \| ''` parameter; the mock implements the same filtering                      | Filter client-side — hides contract bugs                                  |
-| Single strict `tsconfig.json`, `tsc` in the build script                   | Project references + `noEmit` is the template's footgun; one project covering `src` + `vite.config.ts` is simpler             | Vite template's tsconfig.app/node split                                    |
-| Screens derived at render time, never stored                              | The react-hooks v7 `set-state-in-effect` rule forbids sync setState in effects; derivation needs no effects at all            | An effect that flips screen state on errors — rule violation               |
-| ESLint override: `react-refresh/only-export-components` off for `bridge/index.tsx` | A React context provider file legitimately exports component + hook; the warning has no fix that isn't worse                 | Splitting provider and hook across files — more imports, same warning      |
-| Theme via `prefers-color-scheme` + CSS variables only, explicit per-status color pairs | Work package says "following the system"; `color-mix()` needs a WebKitGTK newer than Ubuntu 22.04's                         | A manual toggle; `color-mix()` — silent bad colors on older GTK            |
+| Decision                                                                                                            | Why                                                                                                                                                          | Alternatives                                                                 |
+| ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
+| npm from the `node:24` image as-is (11.21.3)                                                                        | Already ≥ 11.10.0, so the dependency cooldown is enforced by the shipped npm                                                                                 | Upgrading npm in every ephemeral container run — noise for nothing           |
+| `window.go.main.App` presence selects wails vs mock bridge                                                          | Plan requires: real adapter in Wails, mock in plain `vite dev`                                                                                               | Env flag / query param — more knobs, no benefit                              |
+| `toBridgeError` accepts object / JSON-string / `"code: message"` / Error                                            | Wails v2 rejects with the Go error's string; WP1 owns the exact `domain.Error` serialization, so the adapter handles all plausible shapes defensively        | Assume one shape and break when WP1 lands                                    |
+| Mock rejects with frozen `{ code, message }` objects                                                                | Matches the `BridgeError` contract exactly; plain objects keep `rejects.toMatchObject` assertions trivial                                                    | A `BridgeError` class — nicer stacks but a name clash with the contract type |
+| Fixed mock delays (220 ms API, ~1.2–1.6 s transitions), no jitter                                                   | "Realistic" but deterministic — fake-timer tests assert exact boundaries (219 ms → pending, +1 ms → resolved)                                                | Random jitter — flaky tests                                                  |
+| Delete removes the sandbox within the API latency (no `deleting` period)                                            | Keeps "row disappears after confirm" testable without long sleeps; `deleting` is still covered by seeded rows                                                | Blocking ~1 s then waiting a poll cycle — slow, racy tests                   |
+| UI lifecycle policy: start ⟵ `stopped`/`failed`; stop ⟵ `running`/`degraded`; delete ⟵ `stopped`/`failed`/`unknown` | Transitional states get no actions; deleting a _running_ sandbox would race the daemon, so the UI teaches stop-then-delete; the mock enforces the same rules | Allow delete while running — guarantees `conflict` on every accidental click |
+| Status filter passed straight to `ListSandboxes`                                                                    | Exercises the contract's `status: SandboxStatus \| ''` parameter; the mock implements the same filtering                                                     | Filter client-side — hides contract bugs                                     |
+| Single strict `tsconfig.json`, `tsc` in the build script                                                            | Project references + `noEmit` is the template's footgun; one project covering `src` + `vite.config.ts` is simpler                                            | Vite template's tsconfig.app/node split                                      |
+| Screens derived at render time, never stored                                                                        | The react-hooks v7 `set-state-in-effect` rule forbids sync setState in effects; derivation needs no effects at all                                           | An effect that flips screen state on errors — rule violation                 |
+| ESLint override: `react-refresh/only-export-components` off for `bridge/index.tsx`                                  | A React context provider file legitimately exports component + hook; the warning has no fix that isn't worse                                                 | Splitting provider and hook across files — more imports, same warning        |
+| Theme via `prefers-color-scheme` + CSS variables only, explicit per-status color pairs                              | Work package says "following the system"; `color-mix()` needs a WebKitGTK newer than Ubuntu 22.04's                                                          | A manual toggle; `color-mix()` — silent bad colors on older GTK              |
 
 ## Surprises and problems
 
 - `eslint-plugin-react-hooks` v7's flat config exports aren't what the old docs say —
   `recommended-latest`'s `plugins: ['react-hooks']` array is unusable in flat config, so the plugin
   is registered manually and only the rules are spread. Cost me an introspection round trip.
-- `set-state-in-effect` is *strict*: it flags calling any setState-bearing external function from
+- `set-state-in-effect` is _strict_: it flags calling any setState-bearing external function from
   an effect, even when every setState sits behind an `await`. The fix (define the async loader
   inside the effect) is actually the better pattern anyway — it enabled the `cancelled` guard for
   free.
