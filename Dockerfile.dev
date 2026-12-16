@@ -11,7 +11,8 @@ ARG NODE_AMD64_SHA256=e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f821
 ARG NODE_ARM64_SHA256=1d72b6c0f94bed300f455af7a57c373b1b899cf6768c51176b336a200db5de31
 ARG WAILS_VERSION=v2.17.3
 ARG ACTIONLINT_VERSION=v1.7.12
-ARG GOVULNCHECK_VERSION=v1.1.4
+# v1.1.4 vendors x/tools 0.29 whose SSA builder panics on this codebase; keep >= v1.11.0.
+ARG GOVULNCHECK_VERSION=v1.11.0
 # linuxdeploy publishes no checksums upstream; the release tag is the pin.
 ARG LINUXDEPLOY_VERSION=1-alpha-20251107-1
 
