@@ -70,6 +70,65 @@ Prettier's first `--check` flagged 7 files. Six were mine — `--write` realigne
 
 Link check: a throwaway node script (run in the container, deleted before commit) extracted every markdown link from the repo, checked internal targets against the filesystem and external URLs with real HTTP requests. Result: 23 internal links OK; 26 external link instances (17 unique URLs) all returning 200.
 
+### Day 2: the other work packages merged — reconciling with reality
+
+PRs #2 (backend) and #3 (frontend) landed on `main`, and I was asked to update PR #1 against the real code. I merged `origin/main` into this branch: clean, no conflicts. The collision the round-1 brief predicted — my root prettier/markdownlint configs vs `frontend/package.json` — never happened, because WP2 scoped all of its formatting inside `frontend/` (`.prettierrc.json`, `.prettierignore`, `.npmrc`). What the merge did bring was markdown nobody had ever linted: **128 issues in 5 files** on the first post-merge run.
+
+#### What I re-read before touching a word
+
+- `backend/provider/local/errors.go`, `mapping.go`, `provider.go`, `sdk.go`, `backend/service/service.go`, `app.go`, `bridge_error.go` — the real error and status mapping, the validation layer, the call timeouts (list 10 s, actions 2 min, create 5 min), and the JSON-string wire format.
+- `frontend/src` in full: `domain/status.ts` (the action allowlists), the three hooks (polling, screens, mutation flow), every component for the exact strings (headings, buttons, empty states), `bridge/errors.ts` (the adapter), `styles.css` (badge colors, `prefers-color-scheme`).
+- WP3's worktree, read-only: its `Makefile`, `packaging/build-deb.sh`, `build-appimage.sh`, `build-all.sh`, `packaging/snap/snapcraft.yaml` + `README.md` — the real artifact names and the confinement state.
+- The host `sbx` again — this time for the flags my round-1 verification never checked.
+
+#### What changed, file by file
+
+- **adr_004** — rewritten per the reviewer's decisions: `unauthenticated`/`permission_denied` → `daemon_unavailable` (fixed message telling the user to run `sbx login`); `unsupported`/`unimplemented` → `daemon_unavailable`; `request_too_large`/`unsupported_media_type` → `invalid_input`; `deadline_exceeded` → `daemon_unavailable` — my round-1 draft said `internal`, and a timeout meaning "the environment is not usable right now" is the right read; the merged code agreed with the reviewer, not with me. The wire-format section now defers to ADR-002's JSON-string contract instead of describing the promise shape wrong. The reason sentinels are documented as deliberately unsurfaced in v1 and as the first candidates for a contract extension — replacing my round-1 claim that they were appended to messages in parentheses (nothing appends them). Messages are fixed human sentences; raw SDK text, socket paths and request ids never reach the UI. The ADR also states plainly that today's merged code still forwards raw `err.Error()` in `Message` — the mapping table is the contract, the fixed sentences are WP1b's remaining work.
+- **adr_003** — verified line-by-line against `mapping.go` (it already matched: switch default → `unknown`, `unknown` → `unspecified` for filters, the service validates filters before the provider sees them). The consequence I had guessed as "optimistic rules" is now the real thing: fixed per-status allowlists in `frontend/src/domain/status.ts` (Start on `stopped`/`failed`, Stop on `running`/`degraded`, Delete on `stopped`/`failed`/`unknown`), with WP2's rationale quoted from its journal (deleting a running sandbox would race the daemon, so the UI teaches stop-then-delete).
+- **adr_005** — every rule re-verified against the real hooks and restated as implemented: polling runs only while the provider is available; `visibilitychange` stops and resumes the timer with an immediate refetch; there is no in-flight guard (accepted openly, not hidden); mutations discard their return values and trigger one immediate refresh; a `daemon_unavailable` poll error flips the app to the daemon screen; any poll error keeps the last successful table on screen.
+- **user-guide.md** — rewritten against the real UI: exact empty states ("No sandboxes yet. Create one to get started."), the "New sandbox" dialog and its pending labels, the confirm dialog text, the real columns (no Labels column; empty Kits renders "—"; rows sorted newest-created-first then by name; hover shows the absolute time), and the real flows (create stays pending until the daemon finishes; a stuck start gives up after two minutes; list errors get a Retry banner, action errors a Dismiss banner).
+- **install-ubuntu.md** — caught an invented flag of my own: `sbx daemon logs --tail 100` does not exist (`--follow` is the only tail-ish flag; verified against the host binary). Artifact names now verified against WP3's real scripts (`ruintan_<version>-1_<arch>.deb`, `RuinTan_<version>_<arch>.AppImage`, SHA256SUMS, dependencies computed by `dpkg-shlibdeps` with the `t64` fallback names). The snap section cites what WP3 actually drafted: strict confinement, no `personal-files` plug yet — the exact gap ADR-006 predicted, visible in their own snap README.
+- **feature-map.md** — the v1 table claimed a "labels" column the real UI doesn't have (and per ADR-002, `List` doesn't refresh partial handles, so it would render permanently empty); labels moved to the future inspector row. The daemon-unavailable entry is a state, not a banner. The cloud sizing row now names flags verified on `sbx create` (`--cpus`/`--memory`; TTL is `sbx ttl`, a separate command — `--ttl` was another invention caught this round).
+- **README / AGENTS / CONTRIBUTING** — the wire-format line now matches ADR-002 (a JSON string, not a bare `{ code, message }` object), `make package` is described as deb + AppImage + snap source root, and the daemon-unavailable bullet softened to "a one-sentence reason": the merged code's constants state the problem, the docs own the fix steps.
+
+#### The 128 lint findings and the boundary call
+
+Eighty-two were table-pipe alignment (MD060) — prettier realigning tables, no word changes. Eleven were unlabeled code fences (MD040) in the merged journals — labeled `console` with a stateful script; every one was terminal output. Thirty-four were hard tabs (MD010) — inside real pasted `go test` output, where tabs are the actual bytes; converting them to spaces would falsify the evidence, so MD010 now allows tabs inside fenced code (a config change, documented in the config). One bare URL (MD034) — the PR link in `backend.md`, angle-bracketed. Prettier also normalized `*emphasis*` to `_emphasis_` in the WP files and realigned their tables, `adr_002` included.
+
+That last sentence is the boundary call of the round: those files belong to WP1 and WP2, but they arrived on `main` never having met the root configs (their branches never carried them), and `CONTRIBUTING.md` promises every contributor that the two commands pass. I verified every change to a file I don't own with `git diff -w --word-diff` — fence labels, URL brackets, emphasis markers, table padding; zero words changed — and recorded it here and in the commit message. The alternative, excluding their files from the checks, would have made that promise false for the first contributor after this merge.
+
+#### Config hardening, proven with a canary
+
+Both root configs now explicitly exclude the installed and generated frontend trees (`node_modules`, `dist`, `coverage`, `wailsjs`). To prove it, I planted a violation-filled `README.md` inside `frontend/node_modules/`: the root markdownlint run skips it (its finder line reads `!**/node_modules/**`), the root prettier run passes — and the frontend's own `npm run format:check` still passes with its own config untouched (`npm ci` + format:check in the container). The canary and the installed tree were removed afterwards; the outputs below were produced with the canary present.
+
+#### Day-2 validation (real output, 2026-12-16)
+
+```text
+$ docker run --rm -v "$PWD":/work -w /work node:24 npx -y markdownlint-cli2 "**/*.md"
+markdownlint-cli2 v0.24.2 (markdownlint v0.42.2)
+Finding: **/*.md !**/node_modules/** !frontend/dist/** !frontend/wailsjs/**
+Linting: 19 files
+Summary: 0 issues in 0 files
+
+$ docker run --rm -v "$PWD":/work -w /work node:24 npx -y prettier --check "**/*.md"
+Checking formatting...
+All matched files use Prettier code style!
+
+$ docker run --rm -v "$PWD/frontend":/f -w /f node:24 sh -c "npm ci --no-fund --no-audit && npm run format:check"
+(npm ci reinstalls from the lockfile — output elided)
+> ruintan-frontend@0.1.0 format:check
+> prettier --check .
+
+Checking formatting...
+All matched files use Prettier code style!
+
+$ node .linkcheck.mjs   # throwaway script, run in the container, deleted after
+internal: 26 checked, 26 ok
+external: 15 unique urls, 15 ok
+```
+
+Round 1's link check counted 17 unique URLs because it also extracted URLs from inside code blocks; this round checks rendered links only.
+
 ## Decisions
 
 | Decision                                                                                                 | Why                                                                                                                                                 | Alternatives                                                                                                       |
@@ -82,6 +141,10 @@ Link check: a throwaway node script (run in the container, deleted before commit
 | Narwhal feature map built only from its public README + docs site nav                                    | Its source is proprietary; claiming internals would be invention                                                                                    | Guessing at implementation from screenshots                                                                        |
 | Markdown tooling: `.markdownlint-cli2.jsonc` (MD013 off) + `.prettierignore` (plan.md); rest at defaults | 80-column wrap churns every edit, is impossible in tables, and the scaffold was never 80-wrapped; plan.md is a fixed contract prettier would reflow | Reflowing everything (churns the fixed file); blanket ignores for MD014/MD033/MD034 (fixed in content instead)     |
 | `plan.md` left byte-identical, excluded from prettier                                                    | The contract file must not move under the agents building against it                                                                                | Running `prettier --write` over it and calling it formatting (the contract text itself would change)               |
+| Bring the merged WP markdown under the root rules mechanically, not by exclusion                         | Their branches predated the configs; excluding them would make CONTRIBUTING's promise false for the first contributor after this merge              | Per-file lint ignores (the promise goes false); rewriting their prose (oversteps the boundary)                     |
+| MD010 allows tabs inside fenced code                                                                     | Journals paste real `go test`/Makefile output where hard tabs are the authentic bytes                                                               | Converting pasted tabs to spaces (falsifies the evidence)                                                          |
+| Root checks explicitly ignore the installed and generated frontend trees                                 | `frontend/` formats itself; after `npm ci` a root glob would sweep hundreds of installed READMEs                                                    | Relying on `.gitignore` (neither tool reads it)                                                                    |
+| Daemon-down messages state the problem; the docs own the fix steps                                       | The merged code's constants are statements ("the local daemon is not running"); CLI instructions live in the install guide and stay in sync there   | Embedding `sbx` commands in code strings (they drift from the docs)                                                |
 
 ## Surprises and problems
 
@@ -90,12 +153,18 @@ Link check: a throwaway node script (run in the container, deleted before commit
 - The SDK's `SandboxInfo.Partial` flag (list responses omit ports/labels/etc. until `Refresh`) is something WP1 will have to handle; I mention it in adr_007 as a local-implementation concern, not a contract one.
 - `sbx create` in v0.56 has a _huge_ flag surface (clone mode, page sizes, TTLs, policies). Tempting to put in the user guide; none of it is reachable through the v1 bridge (`CreateSpec` is `displayName` only), so it stays in the feature map as "later".
 - markdownlint v0.42 enables MD013 (line length) by default — 240 findings on the first run, over half of them in files the scaffold itself shipped.
+- Round 1 verified `sbx` commands; round 2 verified flags — and caught two inventions of my own that had survived round 1 (`--tail` on `sbx daemon logs`, `--ttl` on `sbx create`). "Verify every sbx fact" has to include the flags.
+- The merged `errors.go` already mapped more rows than the reviewer's list (`gone`/`resource_exhausted` → `conflict`, `unavailable`/`deadline_exceeded` → `daemon_unavailable`) — the reviewer's items were the deltas, and my round-1 table was right on those rows and wrong on `deadline_exceeded`.
+- `make image` and `make package` exist as targets on `main`, but their inputs (`Dockerfile.dev`, `packaging/`) only exist in WP3's unmerged branch.
+- WP2's bridge adapter already accepts the JSON-string wire format — it was built tolerant of every plausible shape before WP1's review round fixed the format, so the wire change didn't break them.
 
 ## What is left
 
-- ~~Push the branch and open the PR~~ — done: <https://github.com/ContainerSecurity-dev/ruintan/pull/1>. Hand-off notes for WP1 (the two envelope observations from adr_004, and the request to reconcile with the 003/004 mappings) are in the PR description.
-- Screenshot placeholders: `docs/user-guide.md` describes UI states in words only — once WP2's UI lands, screenshots would make it much better. Deliberately not faked now.
-- The snap section of the install guide says "when the snap is published" — accurate today; revisit if WP3 ships a snap in this release.
+- ~~Push the branch and open the PR~~ — done: <https://github.com/ContainerSecurity-dev/ruintan/pull/1>. Hand-off notes for WP1 (the two envelope observations from adr_004, and the request to reconcile with the 003/004 mappings) are in the PR description. The Day-2 reconciliation round is pushed to the same PR.
+- **WP1b** (backend follow-up, per the reviewer's plan): implement the ADR-004 rows the merged code doesn't have yet — `unauthenticated`/`permission_denied`/`unsupported`/`unimplemented` → `daemon_unavailable` (sign-in with its `sbx login` sentence), `request_too_large`/`unsupported_media_type` → `invalid_input` — and replace the raw `err.Error()` messages with the fixed sentences. ADR-004 is written to be that change's spec.
+- WP3's merge: `Dockerfile.dev` and `packaging/` are referenced by the `Makefile` but live in WP3's branch; the install guide's build-from-source path assumes the plan's merge order (WP4 merges last). On this branch alone, `make image` and `make package` wait for WP3.
+- Screenshots for `user-guide.md` once the app runs against a real daemon — still prose-only, deliberately.
+- The snap is not published; the install guide says so and points at ADR-006. Revisit if WP3 ships one.
 
 ## How to verify
 
@@ -104,9 +173,10 @@ Run from the repo root (tooling in containers; nothing needed on the host but Do
 ```console
 docker run --rm -v "$PWD":/work -w /work node:24 npx -y markdownlint-cli2 "**/*.md"
 docker run --rm -v "$PWD":/work -w /work node:24 npx -y prettier --check "**/*.md"
+docker run --rm -v "$PWD/frontend":/f -w /f node:24 sh -c "npm ci && npm run format:check"
 ```
 
-Actual output from the final validation run (2026-12-16):
+The first two commands must pass for the whole repo; the third proves the frontend's own formatting is unaffected by the root configs. Actual output from the Day-1 final validation run (2026-12-16):
 
 ```text
 $ docker run --rm -v "$PWD":/work -w /work node:24 npx -y markdownlint-cli2 "**/*.md"
