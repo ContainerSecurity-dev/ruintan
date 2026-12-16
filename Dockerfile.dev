@@ -1,0 +1,90 @@
+FROM ubuntu:24.04@sha256:b70dd3c4c01054b2d52f59986b17a9b070612a0a8eee1bc8a8dde885bd120e18
+
+# Ubuntu 24.04 ships WebKitGTK 4.1 only, so every wails build from this image
+# needs -tags webkit2_41 (See ADR-001.)
+ARG TARGETARCH
+ARG GO_VERSION=1.27.5
+ARG GO_AMD64_SHA256=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
+ARG GO_ARM64_SHA256=6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb
+ARG NODE_VERSION=24.24.0
+ARG NODE_AMD64_SHA256=e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17
+ARG NODE_ARM64_SHA256=1d72b6c0f94bed300f455af7a57c373b1b899cf6768c51176b336a200db5de31
+ARG WAILS_VERSION=v2.17.3
+ARG ACTIONLINT_VERSION=v1.7.12
+# v1.1.4 vendors x/tools 0.29 whose SSA builder panics on this codebase; keep >= v1.11.0.
+ARG GOVULNCHECK_VERSION=v1.11.0
+# linuxdeploy publishes no checksums upstream; the release tag is the pin.
+ARG LINUXDEPLOY_VERSION=1-alpha-20251107-1
+
+ENV DEBIAN_FRONTEND=noninteractive
+ENV PATH=/usr/local/go/bin:/usr/local/node/bin:/root/go/bin:${PATH}
+
+# security.ubuntu.com has repeatedly served indexes whose packages the pool
+# then 404'd (3 of 4 CI runs on this branch); retry with fresh indexes instead
+# of failing. Acquire::Retries covers per-file network errors, the loop covers
+# index/pool inconsistency. (See ADR-010.)
+RUN printf 'Acquire::Retries "3";\n' > /etc/apt/apt.conf.d/80-retries \
+    && ok= \
+    && for i in 1 2 3; do \
+         rm -rf /var/lib/apt/lists/*; \
+         if apt-get update \
+            && apt-get install -y --no-install-recommends \
+                 build-essential pkg-config ca-certificates curl xz-utils git file patchelf \
+                 libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
+                 dpkg-dev fakeroot lintian squashfs-tools librsvg2-bin \
+                 desktop-file-utils appstream \
+                 shellcheck yamllint; then \
+           ok=yes; break; \
+         fi; \
+         echo "apt attempt $i/3 failed - retrying with fresh indexes" >&2; \
+         if [ "$i" -lt 3 ]; then sleep 15; fi; \
+       done \
+    && [ "$ok" = yes ] \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN set -eux; \
+    case "${TARGETARCH}" in \
+      amd64) go_sha="${GO_AMD64_SHA256}" ;; \
+      arm64) go_sha="${GO_ARM64_SHA256}" ;; \
+      *) echo "unsupported architecture: ${TARGETARCH}" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSLo /tmp/go.tgz "https://go.dev/dl/go${GO_VERSION}.linux-${TARGETARCH}.tar.gz"; \
+    echo "${go_sha}  /tmp/go.tgz" | sha256sum -c -; \
+    tar -C /usr/local -xzf /tmp/go.tgz; \
+    rm /tmp/go.tgz; \
+    go version
+
+RUN set -eux; \
+    case "${TARGETARCH}" in \
+      amd64) node_arch=x64; node_sha="${NODE_AMD64_SHA256}" ;; \
+      arm64) node_arch=arm64; node_sha="${NODE_ARM64_SHA256}" ;; \
+    esac; \
+    curl -fsSLo /tmp/node.tar.xz "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-${node_arch}.tar.xz"; \
+    echo "${node_sha}  /tmp/node.tar.xz" | sha256sum -c -; \
+    mkdir -p /usr/local/node; \
+    tar -C /usr/local/node --strip-components=1 -xJf /tmp/node.tar.xz; \
+    rm /tmp/node.tar.xz; \
+    node --version; \
+    npm --version
+
+# go install verifies module content against the Go checksum database (sum.golang.org).
+RUN go install github.com/wailsapp/wails/v2/cmd/wails@${WAILS_VERSION} \
+    && go install github.com/rhysd/actionlint/cmd/actionlint@${ACTIONLINT_VERSION} \
+    && go install golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION} \
+    && wails version \
+    && actionlint --version \
+    && govulncheck -version
+
+# Static-PIE ELFs (AppImage runtimes) do not exec under binfmt emulation; verify
+# the ELF machine instead. linuxdeploy runs for real in build-appimage.sh.
+RUN set -eux; \
+    case "${TARGETARCH}" in \
+      amd64) linuxdeploy_arch=x86_64; elf_machine=x86-64 ;; \
+      arm64) linuxdeploy_arch=aarch64; elf_machine=aarch64 ;; \
+    esac; \
+    curl -fsSLo /usr/local/bin/linuxdeploy \
+      "https://github.com/linuxdeploy/linuxdeploy/releases/download/${LINUXDEPLOY_VERSION}/linuxdeploy-${linuxdeploy_arch}.AppImage"; \
+    chmod +x /usr/local/bin/linuxdeploy; \
+    file /usr/local/bin/linuxdeploy | grep -q "${elf_machine}"
+
+WORKDIR /src

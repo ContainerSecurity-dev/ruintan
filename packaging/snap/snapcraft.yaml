@@ -1,0 +1,49 @@
+name: ruintan
+title: RuinTan
+adopt-info: ruintan
+summary: Manage Docker Sandboxes from the desktop
+description: |
+  Desktop UI for Docker Sandboxes (sbx): list sandboxes and manage their
+  lifecycle (create, start, stop, delete) against the local Docker
+  Sandboxes daemon.
+license: Apache-2.0
+grade: devel
+confinement: strict
+base: core24
+
+apps:
+  ruintan:
+    command: usr/bin/ruintan
+    desktop: usr/share/applications/ruintan.desktop
+    plugs:
+      - desktop
+      - desktop-legacy
+      - gsettings
+      - opengl
+      - x11
+      - wayland
+      - unity7
+      - home
+      - network
+      - docker
+
+parts:
+  ruintan:
+    plugin: dump
+    source: dist/snap-root
+    override-pull: |
+      craftctl default
+      if [ -n "${SNAPCRAFT_VERSION:-}" ]; then
+        v="${SNAPCRAFT_VERSION}"
+      else
+        v="$(git describe --tags --always --dirty 2>/dev/null | sed 's/^v//')"
+      fi
+      craftctl set version="${v:-0.0.0}"
+  runtime:
+    plugin: nil
+    after: [ruintan]
+    stage-packages:
+      - libwebkit2gtk-4.1-0
+      - libgtk-3-0t64
+      - libglib2.0-0t64
+      - libayatana-appindicator3-1

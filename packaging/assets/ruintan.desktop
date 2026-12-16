@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=RuinTan
+Comment=Manage Docker Sandboxes
+Exec=ruintan
+Icon=ruintan
+Terminal=false
+Categories=Development;
+StartupWMClass=Ruintan
